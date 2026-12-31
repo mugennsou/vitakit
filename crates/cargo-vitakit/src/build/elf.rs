@@ -72,6 +72,8 @@ fn find_linker() -> anyhow::Result<String> {
         .output()
         .context("cannot start rustc")?;
     let target_libdir = String::from_utf8(rustc.stdout)?;
+    // TODO: On Windows the file is `rust-lld.exe`, so it is never found there. Add
+    // `env::consts::EXE_SUFFIX` to the name.
     let rust_lld = path::Path::new(target_libdir.trim()).with_file_name("bin/rust-lld");
 
     if rust_lld.exists() {

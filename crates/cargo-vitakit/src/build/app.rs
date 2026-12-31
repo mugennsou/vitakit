@@ -30,6 +30,8 @@ struct VitaSettings {
 }
 
 pub fn read_app(directory: &path::Path) -> anyhow::Result<App> {
+    // TODO: On Windows this returns a path that starts with `\\?\`, which may not match the
+    // paths from Cargo below. Use `dunce::canonicalize`.
     let directory = fs::canonicalize(directory)
         .with_context(|| format!("there is no directory {}", directory.display()))?;
     let manifest_path = directory.join("Cargo.toml");

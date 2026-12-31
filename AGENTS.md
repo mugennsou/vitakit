@@ -16,6 +16,7 @@
 - Describe binary formats as structs with named fields, not as raw bytes.
 - Put every file that a command generates in the `target` directory of the app's project, where developers see it and `cargo clean` removes it. Never hide files elsewhere, such as in the user's cache.
 - Do not ask users to set environment variables, and do not assume that any are set or unset. A command sets what its child processes need by itself.
+- Do not assume that the developer uses a certain operating system. Prefer the standard library and crates that work on macOS, Windows and Linux.
 - Use a maintained crate before writing your own code.
 - Build only what was asked. Ask when a requirement is unclear.
 - Write everything in English. Only `README_CN` may be in Chinese.

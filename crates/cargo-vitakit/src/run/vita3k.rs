@@ -5,6 +5,8 @@ use std::{path, process};
 use anyhow::Context as _;
 use cargo_metadata::camino;
 
+// TODO: This is the place on macOS only. Windows and Linux have no usual one, so look for
+// Vita3K in PATH first, with the crate `which`.
 const VITA3K_PROGRAM: &str = "/Applications/Vita3K.app/Contents/MacOS/Vita3K";
 
 /// Installs the app in Vita3K, replacing an earlier version, and runs it until it ends.
