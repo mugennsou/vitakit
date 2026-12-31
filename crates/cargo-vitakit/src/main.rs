@@ -37,6 +37,10 @@ enum VitakitCommand {
         /// The directory with the app's Cargo.toml
         #[arg(default_value = ".")]
         directory: path::PathBuf,
+
+        /// Open it on a PS Vita that is connected with a USB cable instead
+        #[arg(long)]
+        usb: bool,
     },
 }
 
@@ -46,6 +50,6 @@ fn main() -> anyhow::Result<()> {
     match command {
         VitakitCommand::New { directory } => new::create_app(&directory),
         VitakitCommand::Build { directory } => build::build_app(&directory).map(drop),
-        VitakitCommand::Run { directory } => run::run_app(&directory),
+        VitakitCommand::Run { directory, usb } => run::run_app(&directory, usb),
     }
 }

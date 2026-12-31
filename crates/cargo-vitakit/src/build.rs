@@ -12,8 +12,12 @@ use std::{fs, path};
 
 use cargo_metadata::camino;
 
-/// Returns the path of the `.vpk`.
-pub fn build_app(directory: &path::Path) -> anyhow::Result<camino::Utf8PathBuf> {
+pub struct BuiltApp {
+    pub title_id: String,
+    pub vpk_path: camino::Utf8PathBuf,
+}
+
+pub fn build_app(directory: &path::Path) -> anyhow::Result<BuiltApp> {
     let app = app::read_app(directory)?;
 
     let elf_path = elf::compile_elf(&app)?;
@@ -28,5 +32,8 @@ pub fn build_app(directory: &path::Path) -> anyhow::Result<camino::Utf8PathBuf> 
     let vpk_path = vpk::create_vpk(&app, &eboot_bytes, &sfo_bytes)?;
     println!("Built {vpk_path}");
 
-    Ok(vpk_path)
+    Ok(BuiltApp {
+        title_id: app.title_id,
+        vpk_path,
+    })
 }
