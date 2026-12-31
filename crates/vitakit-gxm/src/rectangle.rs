@@ -54,7 +54,8 @@ impl Vertex {
     }
 }
 
-/// Lists the corners of all rectangles, after those of a black background. Without it, the previous picture in the same memory would shine through.
+/// Lists the corners of all rectangles, after those of a black background. Without it, the
+/// previous picture in the same memory would shine through.
 pub fn create_vertices(rectangles: &[Rectangle]) -> anyhow::Result<Vec<Vertex>> {
     let background = Rectangle {
         x: 0.0,
