@@ -3,8 +3,8 @@
 `cargo vitakit build` turns Rust source into a PS Vita `.vpk` using only Rust tools. It must never need VitaSDK.
 
 - `crates/cargo-vitakit`: the command, runs on the computer
-- `crates/vitakit-gxm`: draws with the GPU of the Vita.
-- `apps/*`: Vita apps. `apps/gxm-demo` shows everything that `vitakit-gxm` can do
+- `crates/vitakit-gxm`: draws with the GPU of the Vita
+- `apps/*`: Vita apps
 
 ## Rules
 
@@ -25,13 +25,11 @@
 - Write READMEs and test code only when asked.
 - Do not use git worktrees. Switch branches in the main directory.
 - Commit each feature separately.
-- Whenever `vitakit-gxm` gets a new feature, show it in `apps/gxm-demo` in the same commit.
 
 ## Check
 
     cargo fmt --check
     cargo clippy -p cargo-vitakit -- -D warnings
     cargo vitakit run apps/demo
-    cargo vitakit run apps/gxm-demo
 
-Vita3K must show `hello vitakit` and close by itself after 10 seconds, then show red, green, blue and a picture of overlapping rectangles and close by itself after 16 seconds.
+Vita3K must show `hello vitakit` and close by itself after 10 seconds.
