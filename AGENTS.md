@@ -14,6 +14,8 @@
 - Write at most two path segments in code, not counting methods and enum variants. No `use` for names that have only two: `anyhow::Result`. For longer ones import the module: `use std::fs;`, then `fs::File`.
 - From this crate, import types by name and functions by module. Import traits by name. Write `sce` functions without a prefix. No aliases except `as _`, and no `{self, X}`.
 - Describe binary formats as structs with named fields, not as raw bytes.
+- Put every file that a command generates in the `target` directory of the app's project, where developers see it and `cargo clean` removes it. Never hide files elsewhere, such as in the user's cache.
+- Do not ask users to set environment variables, and do not assume that any are set or unset. A command sets what its child processes need by itself.
 - Use a maintained crate before writing your own code.
 - Build only what was asked. Ask when a requirement is unclear.
 - Write everything in English. Only `README_CN` may be in Chinese.

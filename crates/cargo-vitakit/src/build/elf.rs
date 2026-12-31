@@ -1,17 +1,13 @@
-//! Compiles an app with Cargo and links it with the prebuilt files in `sdk`.
+//! Compiles an app with Cargo and links it with the prebuilt files of the SDK.
 
 use std::{env, io, path, process};
 
 use anyhow::Context as _;
 use cargo_metadata::camino;
 
-use crate::build::app::App;
+use crate::build::{app::App, sdk};
 
 const VITA_TARGET: &str = "armv7-sony-vita-newlibeabihf";
-
-const SDK_DIRECTORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/sdk");
-const SDK_LIBRARY_DIRECTORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/sdk/arm-vita-eabi/lib");
-const LINKER_SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/vita.ld");
 
 /// The Vita loads a program at any address, so the linker must keep the list of places
 /// that contain addresses and must not add new ones to the code.
@@ -48,9 +44,10 @@ const SYSTEM_LIBRARIES: [&str; 12] = [
 
 /// Returns the path of the compiled program, an ELF file.
 pub fn compile_elf(app: &App) -> anyhow::Result<camino::Utf8PathBuf> {
+    let sdk_directory = sdk::prepare_sdk(&app.target_directory)?;
     let linker = find_linker()?;
 
-    let mut cargo = cargo_build_command(app, &linker)
+    let mut cargo = cargo_build_command(app, &sdk_directory, &linker)
         .stdout(process::Stdio::piped())
         .spawn()
         .context("cannot start cargo")?;
@@ -84,7 +81,11 @@ fn find_linker() -> anyhow::Result<String> {
     }
 }
 
-fn cargo_build_command(app: &App, linker: &str) -> process::Command {
+fn cargo_build_command(
+    app: &App,
+    sdk_directory: &camino::Utf8Path,
+    linker: &str,
+) -> process::Command {
     let mut command = process::Command::new(env::var_os("CARGO").unwrap_or("cargo".into()));
 
     command
@@ -92,7 +93,10 @@ fn cargo_build_command(app: &App, linker: &str) -> process::Command {
         .args(["build", "--release", "--target", VITA_TARGET])
         .args(["--bin", &app.program_name])
         .arg("--message-format=json-render-diagnostics")
-        .env("CARGO_ENCODED_RUSTFLAGS", rustc_flags(linker));
+        .env(
+            "CARGO_ENCODED_RUSTFLAGS",
+            rustc_flags(sdk_directory, linker),
+        );
 
     // Rust has no compiled standard library for the Vita. Compiling it along with the app
     // is an unstable feature, which RUSTC_BOOTSTRAP allows in stable Rust.
@@ -102,20 +106,20 @@ fn cargo_build_command(app: &App, linker: &str) -> process::Command {
         .env("CARGO_PROFILE_RELEASE_PANIC", "abort");
 
     // vitasdk-sys looks for its libraries here.
-    command.env("VITASDK", SDK_DIRECTORY);
+    command.env("VITASDK", sdk_directory);
 
     command
 }
 
 /// The flags for rustc, in the form of `CARGO_ENCODED_RUSTFLAGS`.
-fn rustc_flags(linker: &str) -> String {
+fn rustc_flags(sdk_directory: &camino::Utf8Path, linker: &str) -> String {
     let mut flags = vec![
         "-Zunstable-options".to_string(),
         "-Clinker-flavor=gnu-lld".to_string(),
         format!("-Clinker={linker}"),
     ];
     flags.extend(
-        linker_arguments()
+        linker_arguments(sdk_directory)
             .iter()
             .map(|argument| format!("-Clink-arg={argument}")),
     );
@@ -124,16 +128,17 @@ fn rustc_flags(linker: &str) -> String {
     flags.join("\u{1f}")
 }
 
-fn linker_arguments() -> Vec<String> {
-    let sdk_object = |name: &str| format!("{SDK_LIBRARY_DIRECTORY}/{name}");
+fn linker_arguments(sdk_directory: &camino::Utf8Path) -> Vec<String> {
+    let library_directory = sdk_directory.join("arm-vita-eabi/lib");
+    let sdk_object = |name: &str| format!("{library_directory}/{name}");
 
     let mut arguments = RELOCATABLE_PROGRAM_OPTIONS.map(String::from).to_vec();
-    arguments.push(format!("--script={LINKER_SCRIPT}"));
+    arguments.push(format!("--script={sdk_directory}/vita.ld"));
 
     arguments.extend(STARTUP_OBJECTS.map(sdk_object));
 
     // The libraries call each other, so the linker searches the group until nothing is missing.
-    arguments.push(format!("-L{SDK_LIBRARY_DIRECTORY}"));
+    arguments.push(format!("-L{library_directory}"));
     arguments.push("--start-group".to_string());
     arguments.extend(SYSTEM_LIBRARIES.map(|library| format!("-l{library}")));
     arguments.push("--end-group".to_string());

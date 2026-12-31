@@ -3,6 +3,7 @@
 mod app;
 mod eboot;
 mod elf;
+mod sdk;
 mod sfo;
 mod velf;
 mod vpk;
