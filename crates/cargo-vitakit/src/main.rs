@@ -1,6 +1,7 @@
 //! The command line of `cargo vitakit`.
 
 mod build;
+mod run;
 
 use std::path;
 
@@ -23,12 +24,20 @@ enum VitakitCommand {
         #[arg(default_value = ".")]
         directory: path::PathBuf,
     },
+
+    /// Build an app and open it in the emulator Vita3K
+    Run {
+        /// The directory with the app's Cargo.toml
+        #[arg(default_value = ".")]
+        directory: path::PathBuf,
+    },
 }
 
 fn main() -> anyhow::Result<()> {
     let CargoCommand::Vitakit(command) = CargoCommand::parse();
 
     match command {
-        VitakitCommand::Build { directory } => build::build_app(&directory),
+        VitakitCommand::Build { directory } => build::build_app(&directory).map(drop),
+        VitakitCommand::Run { directory } => run::run_app(&directory),
     }
 }

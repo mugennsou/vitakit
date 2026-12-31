@@ -9,7 +9,10 @@ mod vpk;
 
 use std::{fs, path};
 
-pub fn build_app(directory: &path::Path) -> anyhow::Result<()> {
+use cargo_metadata::camino;
+
+/// Returns the path of the `.vpk`.
+pub fn build_app(directory: &path::Path) -> anyhow::Result<camino::Utf8PathBuf> {
     let app = app::read_app(directory)?;
 
     let elf_path = elf::compile_elf(&app)?;
@@ -24,5 +27,5 @@ pub fn build_app(directory: &path::Path) -> anyhow::Result<()> {
     let vpk_path = vpk::create_vpk(&app, &eboot_bytes, &sfo_bytes)?;
     println!("Built {vpk_path}");
 
-    Ok(())
+    Ok(vpk_path)
 }

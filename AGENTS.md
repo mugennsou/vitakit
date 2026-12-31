@@ -25,6 +25,6 @@
 
     cargo fmt --check
     cargo clippy -p cargo-vitakit -- -D warnings
-    cargo vitakit build apps/demo
+    cargo vitakit run apps/demo
 
-Then open `target/vpk/DEMO00001.vpk` in Vita3K.
+Vita3K must show `hello vitakit` and close by itself after 10 seconds.
