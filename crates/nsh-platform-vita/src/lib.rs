@@ -16,7 +16,6 @@ use std::{
 
 use anyhow::Context as _;
 use nsh_core::{element, platform};
-use nsh_engine::logging;
 use vitakit_fonts::Fonts;
 use vitakit_input::{Pad, TouchScreen};
 
@@ -35,8 +34,12 @@ static sceUserMainThreadStackSize: u32 = 2 * 1024 * 1024;
 
 /// Runs an app until the user closes it.
 pub fn run_app(root: element::Root) -> anyhow::Result<()> {
-    print_warnings();
+    vitakit_log::start();
 
+    run_main_loop(root).inspect_err(|error| log::error!("{error:#}"))
+}
+
+fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
     let mut gpu = vitakit_gxm::Gpu::start()?;
     let fonts = Rc::new(RefCell::new(Fonts::new()));
 
@@ -77,14 +80,6 @@ pub fn run_app(root: element::Root) -> anyhow::Result<()> {
             engine.control().frame();
         }
     }
-}
-
-/// Prints what NSH has to say about mistakes in the app.
-fn print_warnings() {
-    let mut options = logging::LogOptions::default();
-    options.output = Some(Box::new(|record| eprintln!("{}", record.args())));
-
-    logging::install(options);
 }
 
 fn engine_config(

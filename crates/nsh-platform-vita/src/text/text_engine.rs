@@ -174,7 +174,7 @@ impl VitaTextEngine {
     fn warn(&self, message: String) {
         let mut printed_warnings = self.printed_warnings.borrow_mut();
         if !printed_warnings.contains(&message) {
-            eprintln!("{message}");
+            log::warn!("{message}");
             printed_warnings.insert(message);
         }
     }

@@ -24,6 +24,6 @@ impl MountSink for ChangeSender {
     }
 
     fn report_error(&self, message: &str) {
-        eprintln!("{message}");
+        log::error!("{message}");
     }
 }

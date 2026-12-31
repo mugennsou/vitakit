@@ -10,5 +10,6 @@ title = "Hello NSH"
 
 [dependencies]
 anyhow = "1"
+log = "0.4"
 nsh-core = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita" }
 nsh-platform-vita = { path = "../../crates/nsh-platform-vita" }

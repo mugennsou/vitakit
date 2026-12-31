@@ -836,6 +836,7 @@ name = "hello-nsh"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "log",
  "nsh-core",
  "nsh-platform-vita",
 ]
@@ -1245,12 +1246,14 @@ dependencies = [
  "anyhow",
  "cosmic-text",
  "etagere",
+ "log",
  "nsh-core",
  "nsh-engine",
  "tokio",
  "vitakit-fonts",
  "vitakit-gxm",
  "vitakit-input",
+ "vitakit-log",
 ]
 
 [[package]]

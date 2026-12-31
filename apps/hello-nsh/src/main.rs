@@ -9,6 +9,7 @@ fn main() -> anyhow::Result<()> {
 #[component]
 fn HelloNsh() -> impl IntoElement {
     let number = signal(0);
+    log::info!("数字从 {} 开始", number.get());
 
     view()
         .flex_1()
