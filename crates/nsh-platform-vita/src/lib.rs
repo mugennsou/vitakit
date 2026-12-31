@@ -47,9 +47,12 @@ pub fn run_app(root: element::Root) -> anyhow::Result<()> {
         wants_frame: wants_frame.clone(),
     };
     let text_engine = VitaTextEngine::new(fonts.clone());
-    let mut engine =
-        nsh_engine::LocalEngine::start(engine_config(root), text_engine, change_sender)
-            .context("NSH could not start the app")?;
+    // NSH needs this for async code of the app, such as timers. Without it, NSH makes one that can
+    // also wait for the network, which ends the app because the Vita lacks what that needs.
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    let config = engine_config(root, runtime.handle());
+    let mut engine = nsh_engine::LocalEngine::start(config, text_engine, change_sender)
+        .context("NSH could not start the app")?;
 
     let mut views = Views::new(GlyphPictures::new(fonts));
     let mut pad = Pad::new()?;
@@ -84,7 +87,10 @@ fn print_warnings() {
     logging::install(options);
 }
 
-fn engine_config(root: element::Root) -> nsh_engine::EngineConfig {
+fn engine_config(
+    root: element::Root,
+    runtime: &tokio::runtime::Handle,
+) -> nsh_engine::EngineConfig {
     let screen_size = nsh_core::Size::new(
         nsh_core::Points(vitakit_gxm::SCREEN_WIDTH as f32),
         nsh_core::Points(vitakit_gxm::SCREEN_HEIGHT as f32),
@@ -99,6 +105,7 @@ fn engine_config(root: element::Root) -> nsh_engine::EngineConfig {
             platform: Some("vita"),
             ..Default::default()
         },
+        runtime: Some(runtime.clone()),
         ..nsh_engine::EngineConfig::new(nsh_engine::App::Rust(root))
     }
 }

@@ -1238,6 +1238,7 @@ dependencies = [
  "etagere",
  "nsh-core",
  "nsh-engine",
+ "tokio",
  "vitakit-fonts",
  "vitakit-gxm",
  "vitakit-input",
