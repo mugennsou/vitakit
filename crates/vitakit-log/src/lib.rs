@@ -11,7 +11,7 @@ mod output;
 mod system;
 
 use std::{
-    panic,
+    panic, process,
     sync::{Mutex, OnceLock},
 };
 
@@ -42,8 +42,12 @@ pub fn start() -> &'static Log {
     // these are left out.
     log::set_max_level(log::LevelFilter::Info);
 
-    // Rust would only print the reason, which nobody sees on a real Vita.
-    panic::set_hook(Box::new(|panic| log::error!(target: "panic", "{panic}")));
+    // Rust would only print the reason, which nobody sees on a real Vita, and then crash the app,
+    // which leaves a black screen there. This ends the app normally instead.
+    panic::set_hook(Box::new(|panic| {
+        log::error!(target: "panic", "{panic}");
+        process::exit(1);
+    }));
 
     log
 }
