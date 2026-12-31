@@ -5,8 +5,8 @@ mod frame;
 mod gpu;
 mod gpu_memory;
 mod rectangle;
+mod setup;
 mod shader;
-mod target;
 
 use std::ffi;
 

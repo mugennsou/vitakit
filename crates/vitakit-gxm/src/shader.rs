@@ -7,11 +7,7 @@ use std::{ffi, mem, ptr};
 
 use vitasdk_sys::*;
 
-use crate::{
-    SCREEN_HEIGHT, SCREEN_WIDTH,
-    gpu_memory::{GpuMemory, MemoryKind},
-    rectangle::Vertex,
-};
+use crate::{SCREEN_HEIGHT, SCREEN_WIDTH, rectangle::Vertex, setup};
 
 static VERTEX_CODE: Aligned<[u8; 344]> = Aligned(*include_bytes!("../shaders/color_v.gxp"));
 static FRAGMENT_CODE: Aligned<[u8; 216]> = Aligned(*include_bytes!("../shaders/color_f.gxp"));
@@ -40,7 +36,7 @@ pub struct ColorShader {
 
 impl ColorShader {
     pub fn new() -> anyhow::Result<Self> {
-        let patcher = create_patcher()?;
+        let patcher = setup::create_shader_patcher()?;
         let vertex_code: *const SceGxmProgram = (&raw const VERTEX_CODE).cast();
         let fragment_code: *const SceGxmProgram = (&raw const FRAGMENT_CODE).cast();
 
@@ -50,34 +46,6 @@ impl ColorShader {
             matrix: find_parameter(vertex_code, c"wvp")?,
         })
     }
-}
-
-/// The patcher adapts compiled programs to the vertices and to the way that colors are mixed.
-fn create_patcher() -> anyhow::Result<*mut SceGxmShaderPatcher> {
-    let data = GpuMemory::allocate(MemoryKind::Data, 64 * 1024)?;
-    let vertex_code = GpuMemory::allocate(MemoryKind::VertexCode, 64 * 1024)?;
-    let fragment_code = GpuMemory::allocate(MemoryKind::FragmentCode, 64 * 1024)?;
-
-    let parameters = SceGxmShaderPatcherParams {
-        hostAllocCallback: Some(allocate_for_patcher),
-        hostFreeCallback: Some(free_for_patcher),
-        bufferMem: data.address,
-        bufferMemSize: data.size,
-        vertexUsseMem: vertex_code.address,
-        vertexUsseMemSize: vertex_code.size,
-        vertexUsseOffset: vertex_code.code_offset,
-        fragmentUsseMem: fragment_code.address,
-        fragmentUsseMemSize: fragment_code.size,
-        fragmentUsseOffset: fragment_code.code_offset,
-        // The other callbacks are for programs that hand out this memory themselves.
-        ..unsafe { mem::zeroed() }
-    };
-    let mut patcher = ptr::null_mut();
-    crate::check("sceGxmShaderPatcherCreate", unsafe {
-        sceGxmShaderPatcherCreate(&parameters, &mut patcher)
-    })?;
-
-    Ok(patcher)
 }
 
 fn create_vertex_program(
@@ -166,14 +134,6 @@ fn register(
     })?;
 
     Ok(id)
-}
-
-unsafe extern "C" fn allocate_for_patcher(_: *mut ffi::c_void, size: u32) -> *mut ffi::c_void {
-    unsafe { libc::malloc(size as usize) }
-}
-
-unsafe extern "C" fn free_for_patcher(_: *mut ffi::c_void, address: *mut ffi::c_void) {
-    unsafe { libc::free(address) }
 }
 
 /// Finds an input of a program by its name.

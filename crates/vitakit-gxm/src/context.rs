@@ -5,11 +5,7 @@ use std::ptr;
 use vitasdk_sys::*;
 
 use crate::{
-    frame::Frame,
-    gpu_memory::{GpuMemory, MemoryKind},
-    shader,
-    shader::ColorShader,
-    target::RenderTarget,
+    frame::Frame, gpu_memory::GpuMemory, setup, setup::RenderTarget, shader, shader::ColorShader,
 };
 
 pub struct Context {
@@ -18,32 +14,9 @@ pub struct Context {
 
 impl Context {
     pub fn new() -> anyhow::Result<Self> {
-        // The context keeps its own state here until the app ends.
-        let state = Box::leak(Box::new([0_u64; 2 * 1024 / size_of::<u64>()]));
-        let commands = GpuMemory::allocate(MemoryKind::Data, 128 * 1024)?;
-        let vertex_data = GpuMemory::allocate(MemoryKind::Data, 2 * 1024 * 1024)?;
-        let fragment_data = GpuMemory::allocate(MemoryKind::Data, 512 * 1024)?;
-        let fragment_code = GpuMemory::allocate(MemoryKind::FragmentCode, 16 * 1024)?;
-
-        let parameters = SceGxmContextParams {
-            hostMem: state.as_mut_ptr().cast(),
-            hostMemSize: size_of_val(state) as u32,
-            vdmRingBufferMem: commands.address,
-            vdmRingBufferMemSize: commands.size,
-            vertexRingBufferMem: vertex_data.address,
-            vertexRingBufferMemSize: vertex_data.size,
-            fragmentRingBufferMem: fragment_data.address,
-            fragmentRingBufferMemSize: fragment_data.size,
-            fragmentUsseRingBufferMem: fragment_code.address,
-            fragmentUsseRingBufferMemSize: fragment_code.size,
-            fragmentUsseRingBufferOffset: fragment_code.code_offset,
-        };
-        let mut context = ptr::null_mut();
-        crate::check("sceGxmCreateContext", unsafe {
-            sceGxmCreateContext(&parameters, &mut context)
-        })?;
-
-        Ok(Self { context })
+        Ok(Self {
+            context: setup::create_context()?,
+        })
     }
 
     /// Starts to draw on a frame.
