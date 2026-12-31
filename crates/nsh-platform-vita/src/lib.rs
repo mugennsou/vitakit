@@ -5,9 +5,7 @@
 
 mod changes;
 mod focus;
-mod pad;
 mod text;
-mod touch_screen;
 mod views;
 
 use std::{
@@ -19,13 +17,12 @@ use std::{
 use anyhow::Context as _;
 use nsh_core::{element, platform};
 use nsh_engine::logging;
+use vitakit_input::{Pad, TouchScreen};
 
 use crate::{
     changes::ChangeSender,
     focus::Focus,
-    pad::Pad,
     text::{Fonts, GlyphPictures, VitaTextEngine},
-    touch_screen::TouchScreen,
     views::Views,
 };
 

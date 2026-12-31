@@ -1,0 +1,10 @@
+[package]
+name = "vitakit-input"
+version = "0.1.0"
+edition = "2024"
+description = "Reads the buttons and the touch screen of the PlayStation Vita"
+publish = false
+
+[dependencies]
+anyhow = "1"
+vitasdk-sys = { version = "0.3", features = ["SceAppUtil_stub", "SceCtrl_stub", "SceTouch_stub"] }

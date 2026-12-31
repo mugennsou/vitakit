@@ -5,12 +5,9 @@
 //! NSH changes how the view looks, and runs the code that the app has for a press.
 
 use nsh_core::{platform, tailwind::state};
+use vitakit_input::{PadButton, PadEvent, TouchEvent};
 
-use crate::{
-    pad::{PadButton, PadEvent},
-    touch_screen::TouchEvent,
-    views::{Place, Views},
-};
+use crate::views::{Place, Views};
 
 /// A view that is not straight ahead counts as farther away, by this many times the distance
 /// to the side.

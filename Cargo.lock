@@ -982,6 +982,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "input-demo"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "vitakit-gxm",
+ "vitakit-input",
+]
+
+[[package]]
 name = "io-extras"
 version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1220,7 +1229,7 @@ dependencies = [
  "nsh-core",
  "nsh-engine",
  "vitakit-gxm",
- "vitasdk-sys",
+ "vitakit-input",
 ]
 
 [[package]]
@@ -1997,6 +2006,14 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "libc",
+ "vitasdk-sys",
+]
+
+[[package]]
+name = "vitakit-input"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
  "vitasdk-sys",
 ]
 

@@ -5,7 +5,7 @@ use std::mem;
 use anyhow::Context as _;
 use vitasdk_sys::*;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PadButton {
     Up,
     Down,
@@ -30,6 +30,7 @@ pub struct Pad {
 }
 
 impl Pad {
+    /// Asks the system once which button confirms, so an app only needs one.
     pub fn new() -> anyhow::Result<Self> {
         Ok(Self {
             bits: [
