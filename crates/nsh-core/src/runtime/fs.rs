@@ -1523,12 +1523,12 @@ impl Grant {
                 .and_then(|(dir, relative)| {
                     let mut builder = cap_std::fs::DirBuilder::new();
                     builder.recursive(recursive);
-                    #[cfg(unix)]
+                    #[cfg(all(unix, not(target_os = "vita")))]
                     if let Some(mode) = mode {
                         use cap_std::fs::DirBuilderExt as _;
                         builder.mode(mode & 0o7777);
                     }
-                    #[cfg(not(unix))]
+                    #[cfg(any(not(unix), target_os = "vita"))]
                     let _ = mode;
                     dir.create_dir_with(relative, &builder)
                 })
@@ -1890,14 +1890,19 @@ pub(crate) mod confined {
     const SEARCH: libc::c_int = libc::O_SEARCH;
     #[cfg(all(
         unix,
-        not(any(target_os = "linux", target_os = "android", target_vendor = "apple"))
+        not(any(
+            target_os = "linux",
+            target_os = "android",
+            target_os = "vita",
+            target_vendor = "apple"
+        ))
     ))]
     const SEARCH: libc::c_int = libc::O_RDONLY;
 
     /// Opens a canonical root. On Unix every component is opened with
     /// `O_NOFOLLOW` from `/`, so a symlink swapped in after the grant check
     /// cannot redirect the root.
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "vita")))]
     pub(crate) fn open_root(path: &Path) -> io::Result<Dir> {
         open_root_as(path, false)
     }
@@ -1906,12 +1911,12 @@ pub(crate) mod confined {
     /// names up in (search, `O_SEARCH` on Apple's), never to list it: the
     /// folder of one granted file, which the platform may let the app open
     /// files in but not read (macOS's `com.apple.macl`).
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "vita")))]
     pub(crate) fn open_folder(path: &Path) -> io::Result<Dir> {
         open_root_as(path, true)
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "vita")))]
     fn open_root_as(path: &Path, search_only: bool) -> io::Result<Dir> {
         use std::{
             ffi::CString,
@@ -1940,7 +1945,7 @@ pub(crate) mod confined {
         Ok(Dir::from_std_file(current))
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "vita")))]
     fn open_dir_at(
         parent: std::os::fd::RawFd,
         name: &std::ffi::CStr,
@@ -1974,14 +1979,14 @@ pub(crate) mod confined {
     /// Opens a canonical root. cap-std confines every later operation to
     /// it; the root is the path the grant check resolved, opened through
     /// the ambient filesystem once.
-    #[cfg(not(unix))]
+    #[cfg(any(not(unix), target_os = "vita"))]
     pub(crate) fn open_root(path: &Path) -> io::Result<Dir> {
         Dir::open_ambient_dir(path, cap_std::ambient_authority())
     }
 
     /// [`open_root`]: other platforms have no folder that opens its files
     /// but not its listing.
-    #[cfg(not(unix))]
+    #[cfg(any(not(unix), target_os = "vita"))]
     pub(crate) fn open_folder(path: &Path) -> io::Result<Dir> {
         open_root(path)
     }
@@ -1996,7 +2001,7 @@ pub(crate) mod confined {
         } else {
             options.read(true);
         }
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "vita")))]
         {
             use cap_std::fs::OpenOptionsExt;
             options.custom_flags(libc::O_NONBLOCK).mode(0o644);
@@ -2026,14 +2031,14 @@ pub(crate) mod confined {
                 }
             })
         };
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "vita")))]
         let mode = {
             use cap_std::fs::MetadataExt;
             meta.mode()
         };
         // Node's modes on Windows: the type bits (a link's own, from
         // `lstat`), and write bits unless read-only.
-        #[cfg(not(unix))]
+        #[cfg(any(not(unix), target_os = "vita"))]
         let mode = if meta.is_symlink() {
             0o120000
         } else if meta.is_dir() {

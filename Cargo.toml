@@ -160,7 +160,7 @@ crc32fast = "1"
 flate2 = "1"
 # Test payloads for the zlib module, at the versions LLRT's compression uses.
 brotli = { version = "9", default-features = false, features = ["std"] }
-zstd = { version = "0.14", default-features = false }
+zstd = { path = "crates/zstd" }
 tar = { version = "0.4", default-features = false }
 # Pruning the web runtime to what an app uses (`nsh package --target web`).
 wasmparser = { version = "0.262", default-features = false, features = ["std", "validate", "simd"] }
@@ -295,7 +295,7 @@ quickjs-jit-stdlib = { version = "=0.15.4", default-features = false, features =
 # 0.4.4: earlier 0.4 releases do not compile the custom backend (the web runtime's) beside the
 # `wasm_js` feature an app's crate may enable (#4711, rust-random/getrandom#876).
 getrandom-04 = { package = "getrandom", version = "0.4.4", default-features = false }
-cap-std = "4.0.3"
+cap-std = { path = "crates/cap-std" }
 futures-util = { version = "0.3", features = ["sink"] }
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 # The TLS crypto provider for the WebSocket client: on Android nothing else selects one (ureq is off there), so

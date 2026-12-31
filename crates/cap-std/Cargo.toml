@@ -1,0 +1,7 @@
+[package]
+name = "cap-std"
+version = "4.0.3"
+edition = "2024"
+
+[target.'cfg(not(target_os = "vita"))'.dependencies]
+real = { package = "cap-std", version = "=4.0.3" }

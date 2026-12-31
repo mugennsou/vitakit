@@ -1106,7 +1106,7 @@ mod native {
 
     /// A signal's name (`"SIGTERM"`).
     fn signal_name(signal: i32) -> String {
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "vita")))]
         {
             match signal {
                 libc::SIGKILL => "SIGKILL",
@@ -1129,7 +1129,7 @@ mod native {
             }
             .to_owned()
         }
-        #[cfg(not(unix))]
+        #[cfg(any(not(unix), target_os = "vita"))]
         {
             format!("signal {signal}")
         }
@@ -1609,7 +1609,13 @@ mod native {
     /// Whether `pid` is still this process's child to wait for: running, or
     /// exited and not reaped. False once the system reaped it (a host that
     /// ignores SIGCHLD; `ECHILD`), when its pid may be another's.
-    #[cfg(unix)]
+    /// The Vita starts no other programs, so there is none to wait for.
+    #[cfg(target_os = "vita")]
+    pub(super) fn waitable(_: u32) -> bool {
+        false
+    }
+
+    #[cfg(all(unix, not(target_os = "vita")))]
     pub(super) fn waitable(pid: u32) -> bool {
         // SAFETY: an all-zero siginfo_t is valid; waitid fills it.
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };

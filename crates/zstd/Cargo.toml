@@ -1,0 +1,13 @@
+[package]
+name = "zstd"
+version = "0.14.6"
+edition = "2024"
+description = "zstd, which reports that it is missing on the PlayStation Vita"
+license = "Apache-2.0"
+publish = false
+
+[features]
+std = []
+
+[target.'cfg(not(target_os = "vita"))'.dependencies]
+original = { package = "zstd", version = "0.14", default-features = false }

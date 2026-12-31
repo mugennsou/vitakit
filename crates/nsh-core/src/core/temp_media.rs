@@ -104,13 +104,13 @@ fn remove_session(dir: &Path, lock: &Path) {
 /// Whether `path` is a directory, not a link to one, and this user's.
 fn is_own_dir(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|meta| {
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "vita")))]
         {
             use std::os::unix::fs::MetadataExt;
             // SAFETY: `geteuid` has no preconditions.
             meta.is_dir() && meta.uid() == unsafe { libc::geteuid() }
         }
-        #[cfg(not(unix))]
+        #[cfg(any(not(unix), target_os = "vita"))]
         meta.is_dir()
     })
 }
@@ -133,7 +133,7 @@ enum Lock {
 
 /// `File::try_lock` is unsupported on Android, though its kernel has
 /// `flock` (#6222).
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "vita")))]
 fn try_lock(file: &File) -> Lock {
     use std::os::fd::AsRawFd;
     // SAFETY: `file` owns a valid descriptor for the whole call.
@@ -146,7 +146,7 @@ fn try_lock(file: &File) -> Lock {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(any(not(unix), target_os = "vita"))]
 fn try_lock(file: &File) -> Lock {
     match file.try_lock() {
         Ok(()) => Lock::Taken,

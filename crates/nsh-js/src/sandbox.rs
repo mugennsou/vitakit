@@ -28,7 +28,7 @@ use std::{
 };
 
 use nsh_core::js::Limits;
-#[cfg(not(any(unix, windows)))]
+#[cfg(any(not(any(unix, windows)), target_os = "vita"))]
 use nsh_core::time::Instant;
 use rquickjs::{Ctx, allocator::Allocator};
 
@@ -112,7 +112,9 @@ mod system {
             return libc::malloc_size(ptr);
             #[cfg(windows)]
             return _msize(ptr);
-            #[cfg(not(any(target_vendor = "apple", windows)))]
+            #[cfg(target_os = "vita")]
+            return malloc_usable_size(ptr);
+            #[cfg(not(any(target_vendor = "apple", windows, target_os = "vita")))]
             return libc::malloc_usable_size(ptr);
         }
     }
@@ -120,6 +122,12 @@ mod system {
     #[cfg(windows)]
     unsafe extern "C" {
         fn _msize(ptr: *mut c_void) -> usize;
+    }
+
+    // The console's C library has it, `libc` does not declare it.
+    #[cfg(target_os = "vita")]
+    unsafe extern "C" {
+        fn malloc_usable_size(ptr: *mut c_void) -> usize;
     }
 }
 
@@ -346,9 +354,9 @@ impl Budget {
 }
 
 /// A reading of the clock calls are charged on ([`charged_now`]).
-#[cfg(any(unix, windows))]
+#[cfg(all(any(unix, windows), not(target_os = "vita")))]
 type Charged = Duration;
-#[cfg(not(any(unix, windows)))]
+#[cfg(any(not(any(unix, windows)), target_os = "vita"))]
 type Charged = Instant;
 
 /// Now on the clock calls are charged on: the time the current thread has
@@ -360,7 +368,8 @@ type Charged = Instant;
 /// wherever it was. Nor is the time a thread waits for a CPU on a busy
 /// device the call's. Every call is made, and every interrupt check runs, on
 /// the VM's thread.
-#[cfg(unix)]
+// The Vita has no clock for the time of one thread.
+#[cfg(all(unix, not(target_os = "vita")))]
 fn charged_now() -> Charged {
     let mut now = libc::timespec {
         tv_sec: 0,
@@ -427,7 +436,7 @@ fn charged_now() -> Charged {
 
 /// Now on the clock calls are charged on: monotonic time in WebAssembly
 /// (which has no thread CPU-time clock) and other targets.
-#[cfg(not(any(unix, windows)))]
+#[cfg(any(not(any(unix, windows)), target_os = "vita"))]
 fn charged_now() -> Charged {
     Instant::now()
 }

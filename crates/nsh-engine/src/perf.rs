@@ -756,7 +756,7 @@ impl ProcessSampler {
 }
 
 /// The CPU time (user and system) the process used so far.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "vita")))]
 fn cpu_time() -> Option<Duration> {
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
     // SAFETY: `usage` is a buffer of the layout the call fills.
@@ -795,7 +795,7 @@ fn cpu_time() -> Option<Duration> {
     (ok != 0).then(|| Duration::from_nanos((ticks(kernel) + ticks(user)) * 100))
 }
 
-#[cfg(not(any(unix, windows)))]
+#[cfg(any(not(any(unix, windows)), target_os = "vita"))]
 fn cpu_time() -> Option<Duration> {
     None
 }
