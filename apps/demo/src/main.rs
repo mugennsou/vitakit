@@ -9,8 +9,8 @@ const FONT_SIZE: f32 = 24.0;
 /// How many lines of the log fit on the screen, below the title.
 const LOG_LINE_COUNT: usize = 10;
 
-/// The picture with the text, in pixels.
-const PICTURE: TexturePart = TexturePart {
+/// The part of the texture that has the text, which is all of it. In pixels.
+const TEXT_AREA: TexturePart = TexturePart {
     x: 0,
     y: 0,
     width: 880,
@@ -18,13 +18,13 @@ const PICTURE: TexturePart = TexturePart {
 };
 
 fn main() -> anyhow::Result<()> {
-    vitakit_log::start();
+    let log = vitakit_log::start();
 
     let mut gpu = Gpu::start()?;
     let mut pad = Pad::new()?;
     let mut touch_screen = TouchScreen::new()?;
     let mut fonts = Fonts::new();
-    let mut texture = Texture::new(PICTURE.width, PICTURE.height)?;
+    let mut texture = Texture::new(TEXT_AREA.width, TEXT_AREA.height)?;
 
     log::info!("press a button or touch the screen");
     let mut shown_text = String::new();
@@ -41,12 +41,12 @@ fn main() -> anyhow::Result<()> {
             log::info!("touched {x:.0}, {y:.0}");
         }
 
-        let log_lines = vitakit_log::latest_lines(LOG_LINE_COUNT);
+        let log_lines = log.latest_lines(LOG_LINE_COUNT);
         let text = format!("hello vitakit\n\n{}", log_lines.join("\n"));
         if text != shown_text {
-            let pixels = fonts.draw_text(&text, FONT_SIZE, PICTURE.width, PICTURE.height)?;
+            let pixels = fonts.draw_text(&text, FONT_SIZE, TEXT_AREA.width, TEXT_AREA.height)?;
             gpu.wait_until_drawn()?;
-            texture.write(PICTURE, &pixels);
+            texture.write(TEXT_AREA, &pixels);
             shown_text = text;
         }
 
@@ -54,7 +54,7 @@ fn main() -> anyhow::Result<()> {
             x: 40.0,
             y: 40.0,
             texture: &texture,
-            part: PICTURE,
+            part: TEXT_AREA,
             color: [255, 255, 255, 255],
         })])?;
     }

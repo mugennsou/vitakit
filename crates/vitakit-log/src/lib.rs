@@ -7,50 +7,86 @@
 //! 15:58:48.123 INFO  app  10 points
 //! ```
 
-mod destinations;
-mod latest_lines;
-mod line;
-mod source;
+mod output;
+mod system;
 
 use std::{
     panic,
-    sync::{Mutex, Once},
+    sync::{Mutex, OnceLock},
 };
 
-use crate::{destinations::Destinations, source::SourceNames};
+use crate::output::Output;
 
-pub use latest_lines::latest_lines;
+pub struct Log {
+    /// The name of the app's program, as Rust writes it in code.
+    app_crate: String,
+    output: Mutex<Output>,
+}
 
-/// Starts the log. Calling it again does nothing.
+/// Starts the log. Calling it again only returns the same log.
 ///
 /// The terminal shows the log while the app runs in the emulator. The file is
 /// `ux0:data/vitakit/TITLE_ID.log`, and that of the run before is `TITLE_ID.previous.log`.
-pub fn start() {
-    static STARTED: Once = Once::new();
+pub fn start() -> &'static Log {
+    static LOG: OnceLock<Log> = OnceLock::new();
 
-    STARTED.call_once(|| {
-        // Fails only if the app has chosen another log, which then stays.
-        let _ = log::set_boxed_logger(Box::new(Log::open()));
-
-        // Packages use the levels debug and trace for details that only their own authors need,
-        // so these are left out.
-        log::set_max_level(log::LevelFilter::Info);
-
-        // Rust would only print the reason, which nobody sees on a real Vita.
-        panic::set_hook(Box::new(|panic| log::error!(target: "panic", "{panic}")));
+    let log = LOG.get_or_init(|| Log {
+        app_crate: system::read_program_name().replace('-', "_"),
+        output: Mutex::new(Output::open()),
     });
-}
 
-struct Log {
-    source_names: SourceNames,
-    destinations: Mutex<Destinations>,
+    // Fails only if the app has chosen another log, which then stays.
+    let _ = log::set_logger(log);
+
+    // Packages use the levels debug and trace for details that only their own authors need, so
+    // these are left out.
+    log::set_max_level(log::LevelFilter::Info);
+
+    // Rust would only print the reason, which nobody sees on a real Vita.
+    panic::set_hook(Box::new(|panic| log::error!(target: "panic", "{panic}")));
+
+    log
 }
 
 impl Log {
-    fn open() -> Self {
-        Self {
-            source_names: SourceNames::read(),
-            destinations: Mutex::new(Destinations::open()),
+    /// The last lines, at most 20, the newest at the end. They are the same as in the terminal
+    /// and in the file.
+    pub fn latest_lines(&self, count: usize) -> Vec<String> {
+        let output = self.output.lock().unwrap();
+        let older_count = output.latest_lines.len().saturating_sub(count);
+
+        output
+            .latest_lines
+            .iter()
+            .skip(older_count)
+            .cloned()
+            .collect()
+    }
+
+    /// Each line of a longer message gets the same start, so every line of the log looks alike.
+    fn format(&self, record: &log::Record) -> Vec<String> {
+        let time = system::read_local_time();
+        let level = record.level();
+        let source = self.find_source(record.target());
+
+        record
+            .args()
+            .to_string()
+            .lines()
+            .map(|line| format!("{time} {level:<5} {source}  {line}"))
+            .collect()
+    }
+
+    /// The package that wrote a message. `target` is the module, such as `cosmic_text::shape`.
+    /// The crate `log` finds it out by itself.
+    fn find_source<'target>(&self, target: &'target str) -> &'target str {
+        let crate_name = target.split("::").next().unwrap_or(target);
+
+        // The system only knows the first 26 bytes of the app's name.
+        let short_name = crate_name.get(..26).unwrap_or(crate_name);
+        match short_name == self.app_crate {
+            true => "app",
+            false => crate_name,
         }
     }
 }
@@ -62,11 +98,9 @@ impl log::Log for Log {
     }
 
     fn log(&self, record: &log::Record) {
-        let source = self.source_names.find(record.target());
-        let lines = line::format_lines(record.level(), source, &record.args().to_string());
+        let lines = self.format(record);
 
-        self.destinations.lock().unwrap().write(&lines);
-        latest_lines::keep(&lines);
+        self.output.lock().unwrap().write(lines);
     }
 
     fn flush(&self) {}
