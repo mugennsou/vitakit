@@ -4,10 +4,8 @@ mod context;
 mod frame;
 mod gpu;
 mod gpu_memory;
-mod image;
 mod picture;
 mod rectangle;
-mod round_corners;
 mod setup;
 mod shader;
 mod texture;
@@ -15,10 +13,9 @@ mod texture;
 use std::ffi;
 
 pub use gpu::Gpu;
-pub use image::Image;
 pub use picture::Shape;
 pub use rectangle::Rectangle;
-pub use texture::{Texture, TexturePart};
+pub use texture::{Image, Texture, TexturePart};
 
 /// In pixels.
 pub const SCREEN_WIDTH: u32 = 960;

@@ -1,15 +1,18 @@
-//! Pictures that the GPU draws from.
+//! Textures, which hold pixels for the GPU to draw from, and images, which show a part of one.
 
 use std::mem;
 
 use vitasdk_sys::*;
 
-use crate::gpu_memory::{GpuMemory, MemoryKind};
+use crate::{
+    gpu_memory::{GpuMemory, MemoryKind},
+    picture::Vertex,
+};
 
 /// The GPU reads rows whose length is a multiple of this.
 const ROW_ALIGNMENT: u32 = 8;
 
-/// A picture without colors. Each pixel is one byte, from 0 for nothing to 255 for all of the
+/// Pixels without colors. Each pixel is one byte, from 0 for nothing to 255 for all of the
 /// color that the texture is drawn in. Its memory is not freed before the app ends.
 pub struct Texture {
     pixels: GpuMemory,
@@ -26,6 +29,19 @@ pub struct TexturePart {
     pub y: u32,
     pub width: u32,
     pub height: u32,
+}
+
+/// A part of a texture on the screen. Each pixel of the texture becomes one pixel of the screen.
+#[derive(Clone, Copy)]
+pub struct Image<'a> {
+    /// In pixels, from the left of the screen. The image is only sharp at whole numbers.
+    pub x: f32,
+    /// In pixels, from the top of the screen.
+    pub y: f32,
+    pub texture: &'a Texture,
+    pub part: TexturePart,
+    /// Red, green, blue and alpha.
+    pub color: [u8; 4],
 }
 
 impl Texture {
@@ -60,6 +76,24 @@ impl Texture {
             self.pixels
                 .write_at((y * self.width + part.x) as usize, row);
         }
+    }
+}
+
+impl Image<'_> {
+    /// The four corners, clockwise from the top left.
+    pub fn create_vertices(&self) -> [Vertex; 4] {
+        let width = self.part.width;
+        let height = self.part.height;
+
+        [[0, 0], [width, 0], [width, height], [0, height]].map(|[x, y]| {
+            let position = [self.x + x as f32, self.y + y as f32];
+            let texture_place = [
+                (self.part.x + x) as f32 / self.texture.width as f32,
+                (self.part.y + y) as f32 / self.texture.height as f32,
+            ];
+
+            Vertex::new(position, self.color, texture_place)
+        })
     }
 }
 
