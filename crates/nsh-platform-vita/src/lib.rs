@@ -4,6 +4,8 @@
 //! the views and draws them. What it cannot draw yet ends the app with an error.
 
 mod changes;
+mod focus;
+mod pad;
 mod text;
 mod views;
 
@@ -15,6 +17,8 @@ use nsh_engine::logging;
 
 use crate::{
     changes::ChangeSender,
+    focus::Focus,
+    pad::Pad,
     text::{Fonts, GlyphPictures, VitaTextEngine},
     views::Views,
 };
@@ -41,6 +45,8 @@ pub fn run_app(root: element::Root) -> anyhow::Result<()> {
             .context("NSH could not start the app")?;
 
     let mut views = Views::new(GlyphPictures::new(fonts));
+    let mut pad = Pad::new()?;
+    let mut focus = Focus::new(engine.control());
     loop {
         // Runs the code of the app that is due, which may send changes.
         engine.pump();
@@ -48,6 +54,9 @@ pub fn run_app(root: element::Root) -> anyhow::Result<()> {
         for change in changes.try_iter() {
             views.apply(change)?;
         }
+
+        // Tells NSH what the user did. The app answers when the engine runs next.
+        focus.update(&pad.read()?, &views);
 
         // Waits for the screen, so the loop runs 60 times a second.
         gpu.show(&views.shapes()?)?;

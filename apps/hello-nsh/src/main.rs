@@ -1,4 +1,4 @@
-//! Shows a card with text in Chinese, English and Japanese, using NSH.
+//! Shows a number with two buttons that change it, using NSH.
 
 use nsh_core::{element, prelude::*};
 
@@ -8,47 +8,43 @@ fn main() -> anyhow::Result<()> {
 
 #[component]
 fn HelloNsh() -> impl IntoElement {
+    let number = signal(0);
+
     view()
         .flex_1()
         .items_center()
         .justify_center()
+        .gap(px(40.0))
         .bg(rgb(0x1e1e2e))
         .child(
-            view()
-                .w(px(640.0))
-                .p(px(40.0))
-                .gap(px(20.0))
-                .rounded(px(24.0))
-                .bg(rgb(0x313244))
-                .child(
-                    text("你好，PS Vita！")
-                        .text_size(px(48.0))
-                        .text_color(rgb(0x89b4fa)),
-                )
-                .child(
-                    text(
-                        "这段文字比卡片宽，所以会自动换行。中文和 English 可以写在同一行，\
-                         标点符号（比如逗号，句号。）不会出现在一行的开头。",
-                    )
-                    .text_size(px(24.0))
-                    .text_color(rgb(0xcdd6f4)),
-                )
-                // The same characters, in their Chinese and in their Japanese forms.
-                .child(
-                    text("中文：直 骨 海 角")
-                        .text_size(px(24.0))
-                        .text_color(rgb(0xa6e3a1)),
-                )
-                .child(
-                    text("にほんご：直 骨 海 角")
-                        .text_size(px(24.0))
-                        .text_color(rgb(0xf38ba8)),
-                )
-                .child(
-                    text("Bold English")
-                        .text_size(px(24.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(0xcdd6f4)),
-                ),
+            text("用方向键选择，用确认键按下")
+                .text_size(px(24.0))
+                .text_color(rgb(0xa6adc8)),
         )
+        .child(
+            text(move || number.get().to_string())
+                .text_size(px(96.0))
+                .text_color(rgb(0xcdd6f4)),
+        )
+        .child(
+            view()
+                .flex_row()
+                .gap(px(40.0))
+                .child(button("减一", move || number.set(number.get() - 1)))
+                .child(button("加一", move || number.set(number.get() + 1))),
+        )
+}
+
+/// Gray, blue when it is selected, and orange while it is pressed.
+fn button(label: &'static str, on_press: impl Fn() + 'static) -> impl IntoElement {
+    view()
+        .w(px(200.0))
+        .py(px(20.0))
+        .items_center()
+        .rounded(px(16.0))
+        .bg(rgb(0x45475a))
+        .focus_visible(|style| style.bg(rgb(0x1e66f5)))
+        .active(|style| style.bg(rgb(0xfe640b)))
+        .on_press(on_press)
+        .child(text(label).text_size(px(32.0)).text_color(rgb(0xffffff)))
 }

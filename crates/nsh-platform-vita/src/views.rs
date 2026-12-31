@@ -18,6 +18,8 @@ struct View {
     background: nsh_core::Color,
     corner_radii: nsh_core::CornerRadii,
     text: Option<Text>,
+    /// Whether the app wants to know when the user presses the view.
+    is_pressable: bool,
     /// From back to front.
     children: Vec<nsh_core::NodeId>,
 }
@@ -27,6 +29,15 @@ struct Text {
     layout: nsh_core::TextLayout,
     /// Where the text starts in the view, which can have a padding.
     start: nsh_core::Point<nsh_core::Points>,
+}
+
+/// Where a view is on the screen.
+pub struct Place {
+    pub id: nsh_core::NodeId,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
 }
 
 impl Views {
@@ -68,6 +79,12 @@ impl Views {
                     start: content.origin,
                 });
             }
+            nsh_core::MountItem::Events { id, events } if are_supported(events) => {
+                self.view(id)?.is_pressable = events.contains(nsh_core::EventKind::Press);
+            }
+            // The states in which the view looks different, such as pressed. `focus` tells NSH
+            // about them without being asked. Only hovering is left out, as the Vita has no mouse.
+            nsh_core::MountItem::TrackStates { .. } => {}
             nsh_core::MountItem::LayoutDirection { rtl: false } => {}
             // The language of the app. Each text also comes with its own.
             nsh_core::MountItem::Command {
@@ -78,6 +95,14 @@ impl Views {
         }
 
         Ok(())
+    }
+
+    /// The views that can be pressed, in the order of the app.
+    pub fn pressable_places(&self) -> Vec<Place> {
+        let mut places = Vec::new();
+        self.add_pressable_places(nsh_core::ROOT_ID, 0.0, 0.0, &mut places);
+
+        places
     }
 
     /// What to draw, from back to front.
@@ -112,6 +137,34 @@ impl Views {
         self.views
             .get_mut(&id)
             .with_context(|| format!("NSH changed the view {id:?}, which does not exist"))
+    }
+
+    /// Looks at a view and then at its children. `parent_x` and `parent_y` are the place of its
+    /// parent on the screen.
+    fn add_pressable_places(
+        &self,
+        id: nsh_core::NodeId,
+        parent_x: f32,
+        parent_y: f32,
+        places: &mut Vec<Place>,
+    ) {
+        let view = &self.views[&id];
+        let x = parent_x + view.frame.origin.x.0;
+        let y = parent_y + view.frame.origin.y.0;
+
+        if view.is_pressable {
+            places.push(Place {
+                id,
+                x,
+                y,
+                width: view.frame.size.width.0,
+                height: view.frame.size.height.0,
+            });
+        }
+
+        for child in &view.children {
+            self.add_pressable_places(*child, x, y, places);
+        }
     }
 
     /// Adds a view and then its children, which are in front of it. `parent_x` and `parent_y`
@@ -153,6 +206,16 @@ impl Views {
     }
 }
 
+impl Place {
+    pub fn center_x(&self) -> f32 {
+        self.x + self.width / 2.0
+    }
+
+    pub fn center_y(&self) -> f32 {
+        self.y + self.height / 2.0
+    }
+}
+
 /// What our text engine put into a layout.
 fn text_block(layout: &nsh_core::TextLayout) -> anyhow::Result<&TextBlock> {
     layout
@@ -170,4 +233,23 @@ fn is_supported(style: &nsh_core::ViewStyle) -> bool {
     };
 
     *style == supported_part
+}
+
+/// Whether an app only wants to know about events that `focus` sends. It sends them to views
+/// that can be pressed.
+fn are_supported(events: nsh_core::EventMask) -> bool {
+    let mut other_events = events;
+    for event in [
+        nsh_core::EventKind::Press,
+        nsh_core::EventKind::PressDown,
+        nsh_core::EventKind::PressUp,
+        nsh_core::EventKind::Focus,
+        nsh_core::EventKind::Blur,
+    ] {
+        other_events.set(event, false);
+    }
+
+    let is_pressable = events.contains(nsh_core::EventKind::Press);
+
+    events.is_empty() || (is_pressable && other_events.is_empty())
 }

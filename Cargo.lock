@@ -1220,6 +1220,7 @@ dependencies = [
  "nsh-core",
  "nsh-engine",
  "vitakit-gxm",
+ "vitasdk-sys",
 ]
 
 [[package]]
