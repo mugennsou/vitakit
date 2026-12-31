@@ -1,4 +1,5 @@
-//! Lets the user choose a view with the arrow buttons, and press it with the confirm button.
+//! Lets the user press views: with the arrow buttons and the confirm button, or with a finger.
+//! Both ways choose a view first, and then share the functions `press` and `release`.
 //!
 //! The chosen view has the "focus". We only tell NSH which view that is and when it is pressed.
 //! NSH changes how the view looks, and runs the code that the app has for a press.
@@ -7,6 +8,7 @@ use nsh_core::{platform, tailwind::state};
 
 use crate::{
     pad::{PadButton, PadEvent},
+    touch_screen::TouchEvent,
     views::{Place, Views},
 };
 
@@ -22,37 +24,52 @@ pub struct Focus {
     nsh: nsh_engine::EngineControl,
     /// The view with the focus. None if the app has no view that can be pressed.
     view: Option<nsh_core::NodeId>,
-    /// Whether the confirm button is held on it.
-    is_pressed: bool,
+    /// What holds the view down at the moment.
+    pressed_with: Option<PressedWith>,
+}
+
+/// While one of them holds a view down, the other does nothing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PressedWith {
+    ConfirmButton,
+    Finger,
 }
 
 impl Focus {
     pub fn new(nsh: nsh_engine::EngineControl) -> Self {
-        // NSH only shows the focus to users who do not point at things.
+        // NSH shows the focus to users who press buttons, and not to those who use a finger.
         nsh.set_input_modality(platform::InputModality::Keyboard);
 
         Self {
             nsh,
             view: None,
-            is_pressed: false,
+            pressed_with: None,
         }
     }
 
     /// Has to be called for each screen, also without events, as the app can change its views.
-    pub fn update(&mut self, events: &[PadEvent], views: &Views) {
+    pub fn update(
+        &mut self,
+        pad_events: &[PadEvent],
+        touch_event: Option<TouchEvent>,
+        views: &Views,
+    ) {
         let places = views.pressable_places();
         self.check_view(&places);
 
-        for event in events {
+        for event in pad_events {
             match event {
-                PadEvent::Pressed(PadButton::Up) => self.move_to(0.0, -1.0, &places),
-                PadEvent::Pressed(PadButton::Down) => self.move_to(0.0, 1.0, &places),
-                PadEvent::Pressed(PadButton::Left) => self.move_to(-1.0, 0.0, &places),
-                PadEvent::Pressed(PadButton::Right) => self.move_to(1.0, 0.0, &places),
-                PadEvent::Pressed(PadButton::Confirm) => self.press(),
-                PadEvent::Released(PadButton::Confirm) => self.release(),
+                PadEvent::Pressed(button) => self.press_button(*button, &places),
+                PadEvent::Released(PadButton::Confirm) => self.release(PressedWith::ConfirmButton),
                 PadEvent::Released(_) => {}
             }
+        }
+
+        match touch_event {
+            Some(TouchEvent::Pressed { x, y }) => self.touch(views.find_touched(x, y)),
+            Some(TouchEvent::Moved { x, y }) => self.check_finger(x, y, &places),
+            Some(TouchEvent::Released) => self.release(PressedWith::Finger),
+            None => {}
         }
     }
 
@@ -65,12 +82,58 @@ impl Focus {
         }
     }
 
-    /// Moves the focus to the closest view in a direction, if there is one.
-    fn move_to(&mut self, direction_x: f32, direction_y: f32, places: &[Place]) {
-        // The view under a held confirm button keeps the focus until the button comes up.
-        if self.is_pressed {
+    fn press_button(&mut self, button: PadButton, places: &[Place]) {
+        // The view that is held down keeps the focus until it is released.
+        if self.pressed_with.is_some() {
             return;
         }
+        self.nsh
+            .set_input_modality(platform::InputModality::Keyboard);
+
+        match button {
+            PadButton::Up => self.move_to(0.0, -1.0, places),
+            PadButton::Down => self.move_to(0.0, 1.0, places),
+            PadButton::Left => self.move_to(-1.0, 0.0, places),
+            PadButton::Right => self.move_to(1.0, 0.0, places),
+            PadButton::Confirm => self.press(PressedWith::ConfirmButton),
+        }
+    }
+
+    /// Gives the focus to the view under the finger, and presses it.
+    fn touch(&mut self, touched_view: Option<nsh_core::NodeId>) {
+        if self.pressed_with.is_some() {
+            return;
+        }
+        let Some(view) = touched_view else {
+            return;
+        };
+
+        self.nsh
+            .set_input_modality(platform::InputModality::Pointer);
+
+        // NSH decides whether to show the focus when a view gets it. So a view that has it
+        // already has to lose it first.
+        self.nsh.set_states(view, 0);
+        self.set_view(Some(view));
+        self.press(PressedWith::Finger);
+    }
+
+    /// The press ends without counting when the finger leaves the view.
+    fn check_finger(&mut self, x: f32, y: f32, places: &[Place]) {
+        if self.pressed_with != Some(PressedWith::Finger) {
+            return;
+        }
+
+        let is_on_view = places
+            .iter()
+            .any(|place| Some(place.id) == self.view && place.contains(x, y));
+        if !is_on_view {
+            self.end_press();
+        }
+    }
+
+    /// Moves the focus to the closest view in a direction, if there is one.
+    fn move_to(&mut self, direction_x: f32, direction_y: f32, places: &[Place]) {
         let Some(from) = places.iter().find(|place| Some(place.id) == self.view) else {
             return;
         };
@@ -97,40 +160,42 @@ impl Focus {
         }
 
         if let Some(old_view) = self.view {
+            self.end_press();
             self.nsh.set_states(old_view, 0);
-            // The press ends without counting.
-            if self.is_pressed {
-                self.send(nsh_core::EventKind::PressUp);
-            }
             self.send(nsh_core::EventKind::Blur);
         }
 
         self.view = view;
-        self.is_pressed = false;
-
         if let Some(new_view) = self.view {
             self.nsh.set_states(new_view, state::FOCUSED);
             self.send(nsh_core::EventKind::Focus);
         }
     }
 
-    fn press(&mut self) {
+    fn press(&mut self, pressed_with: PressedWith) {
         if let Some(view) = self.view {
-            self.is_pressed = true;
+            self.pressed_with = Some(pressed_with);
             self.nsh.set_states(view, state::FOCUSED | state::PRESSED);
             self.send(nsh_core::EventKind::PressDown);
         }
     }
 
-    /// The press counts when the button comes up, as with a mouse.
-    fn release(&mut self) {
+    /// The press counts when the button or the finger comes up, as with a mouse.
+    fn release(&mut self, pressed_with: PressedWith) {
+        if self.pressed_with == Some(pressed_with) {
+            self.end_press();
+            self.send(nsh_core::EventKind::Press);
+        }
+    }
+
+    /// Ends a press, if there is one. It has not counted yet.
+    fn end_press(&mut self) {
         if let Some(view) = self.view
-            && self.is_pressed
+            && self.pressed_with.is_some()
         {
-            self.is_pressed = false;
+            self.pressed_with = None;
             self.nsh.set_states(view, state::FOCUSED);
             self.send(nsh_core::EventKind::PressUp);
-            self.send(nsh_core::EventKind::Press);
         }
     }
 

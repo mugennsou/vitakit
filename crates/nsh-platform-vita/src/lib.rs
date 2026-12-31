@@ -7,6 +7,7 @@ mod changes;
 mod focus;
 mod pad;
 mod text;
+mod touch_screen;
 mod views;
 
 use std::{cell::RefCell, rc::Rc, sync::mpsc};
@@ -20,6 +21,7 @@ use crate::{
     focus::Focus,
     pad::Pad,
     text::{Fonts, GlyphPictures, VitaTextEngine},
+    touch_screen::TouchScreen,
     views::Views,
 };
 
@@ -46,6 +48,7 @@ pub fn run_app(root: element::Root) -> anyhow::Result<()> {
 
     let mut views = Views::new(GlyphPictures::new(fonts));
     let mut pad = Pad::new()?;
+    let mut touch_screen = TouchScreen::new()?;
     let mut focus = Focus::new(engine.control());
     loop {
         // Runs the code of the app that is due, which may send changes.
@@ -56,7 +59,7 @@ pub fn run_app(root: element::Root) -> anyhow::Result<()> {
         }
 
         // Tells NSH what the user did. The app answers when the engine runs next.
-        focus.update(&pad.read()?, &views);
+        focus.update(&pad.read()?, touch_screen.read()?, &views);
 
         // Waits for the screen, so the loop runs 60 times a second.
         gpu.show(&views.shapes()?)?;

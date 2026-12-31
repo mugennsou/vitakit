@@ -17,7 +17,7 @@ fn HelloNsh() -> impl IntoElement {
         .gap(px(40.0))
         .bg(rgb(0x1e1e2e))
         .child(
-            text("用方向键选择，用确认键按下")
+            text("用手指点，或者用方向键选择、用确认键按下")
                 .text_size(px(24.0))
                 .text_color(rgb(0xa6adc8)),
         )
@@ -35,7 +35,7 @@ fn HelloNsh() -> impl IntoElement {
         )
 }
 
-/// Gray, blue when it is selected, and orange while it is pressed.
+/// Gray, blue when it is selected with the arrow buttons, and orange while it is pressed.
 fn button(label: &'static str, on_press: impl Fn() + 'static) -> impl IntoElement {
     view()
         .w(px(200.0))

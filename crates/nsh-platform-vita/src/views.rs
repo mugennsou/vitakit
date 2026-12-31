@@ -34,6 +34,9 @@ struct Text {
 /// Where a view is on the screen.
 pub struct Place {
     pub id: nsh_core::NodeId,
+    /// What a finger on this view presses: the view itself, or else the closest one around it
+    /// that can be pressed.
+    pressed_view: Option<nsh_core::NodeId>,
     pub x: f32,
     pub y: f32,
     pub width: f32,
@@ -97,12 +100,21 @@ impl Views {
         Ok(())
     }
 
-    /// The views that can be pressed, in the order of the app.
+    /// The views that can be pressed, from back to front.
     pub fn pressable_places(&self) -> Vec<Place> {
-        let mut places = Vec::new();
-        self.add_pressable_places(nsh_core::ROOT_ID, 0.0, 0.0, &mut places);
+        let mut places = self.places();
+        places.retain(|place| place.pressed_view == Some(place.id));
 
         places
+    }
+
+    /// The view that a finger at this place presses. None if the view in front there has
+    /// nothing to press, even if there is something behind it.
+    pub fn find_touched(&self, x: f32, y: f32) -> Option<nsh_core::NodeId> {
+        let places = self.places();
+        let front = places.iter().rfind(|place| place.contains(x, y))?;
+
+        front.pressed_view
     }
 
     /// What to draw, from back to front.
@@ -139,31 +151,44 @@ impl Views {
             .with_context(|| format!("NSH changed the view {id:?}, which does not exist"))
     }
 
-    /// Looks at a view and then at its children. `parent_x` and `parent_y` are the place of its
-    /// parent on the screen.
-    fn add_pressable_places(
+    /// Where all views are, from back to front.
+    fn places(&self) -> Vec<Place> {
+        let mut places = Vec::new();
+        self.add_places(nsh_core::ROOT_ID, 0.0, 0.0, None, &mut places);
+
+        places
+    }
+
+    /// Adds the place of a view and then those of its children. `parent_x` and `parent_y` are
+    /// the place of its parent on the screen, and `pressed_parent` is what a finger on the
+    /// parent presses.
+    fn add_places(
         &self,
         id: nsh_core::NodeId,
         parent_x: f32,
         parent_y: f32,
+        pressed_parent: Option<nsh_core::NodeId>,
         places: &mut Vec<Place>,
     ) {
         let view = &self.views[&id];
         let x = parent_x + view.frame.origin.x.0;
         let y = parent_y + view.frame.origin.y.0;
+        let pressed_view = match view.is_pressable {
+            true => Some(id),
+            false => pressed_parent,
+        };
 
-        if view.is_pressable {
-            places.push(Place {
-                id,
-                x,
-                y,
-                width: view.frame.size.width.0,
-                height: view.frame.size.height.0,
-            });
-        }
+        places.push(Place {
+            id,
+            pressed_view,
+            x,
+            y,
+            width: view.frame.size.width.0,
+            height: view.frame.size.height.0,
+        });
 
         for child in &view.children {
-            self.add_pressable_places(*child, x, y, places);
+            self.add_places(*child, x, y, pressed_view, places);
         }
     }
 
@@ -207,6 +232,13 @@ impl Views {
 }
 
 impl Place {
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        let is_in_width = x >= self.x && x < self.x + self.width;
+        let is_in_height = y >= self.y && y < self.y + self.height;
+
+        is_in_width && is_in_height
+    }
+
     pub fn center_x(&self) -> f32 {
         self.x + self.width / 2.0
     }
