@@ -15,7 +15,7 @@ pub struct Gpu {
     context: Context,
     render_target: RenderTarget,
     color_shader: ColorShader,
-    rectangle_indices: GpuMemory,
+    indices: GpuMemory,
     frames: Vec<Frame>,
     /// The index of the frame that is drawn next.
     next_frame: usize,
@@ -28,7 +28,7 @@ impl Gpu {
         let context = Context::new()?;
         let render_target = setup::create_render_target()?;
         let color_shader = ColorShader::new()?;
-        let rectangle_indices = rectangle::create_indices()?;
+        let indices = rectangle::create_indices()?;
 
         let mut frames = Vec::new();
         for index in 0..FRAME_COUNT {
@@ -39,7 +39,7 @@ impl Gpu {
             context,
             render_target,
             color_shader,
-            rectangle_indices,
+            indices,
             frames,
             next_frame: 0,
         })
@@ -61,7 +61,7 @@ impl Gpu {
         self.context.use_shader(&self.color_shader)?;
         self.context.draw(
             &frame.vertices,
-            &self.rectangle_indices,
+            &self.indices,
             rectangle::count_indices(&vertices),
         )?;
         self.context.end_scene(frame)?;

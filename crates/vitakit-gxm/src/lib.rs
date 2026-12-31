@@ -5,6 +5,7 @@ mod frame;
 mod gpu;
 mod gpu_memory;
 mod rectangle;
+mod round_corners;
 mod setup;
 mod shader;
 

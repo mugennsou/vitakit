@@ -21,6 +21,21 @@ fn main() -> anyhow::Result<()> {
             // Covers the lower half of the others, which stay visible behind it.
             rectangle(40.0, 192.0, 880.0, 280.0, HALF_WHITE),
         ],
+    )?;
+
+    show_for_4_seconds(
+        &mut gpu,
+        &[
+            rounded(rectangle(80.0, 72.0, 240.0, 240.0, RED), [40.0; 4]),
+            // With half of its width as the radius, a square becomes a circle.
+            rounded(rectangle(360.0, 72.0, 240.0, 240.0, GREEN), [120.0; 4]),
+            // Each corner can be different.
+            rounded(
+                rectangle(640.0, 72.0, 240.0, 240.0, BLUE),
+                [0.0, 20.0, 60.0, 120.0],
+            ),
+            rounded(rectangle(40.0, 192.0, 880.0, 280.0, HALF_WHITE), [24.0; 4]),
+        ],
     )
 }
 
@@ -43,5 +58,14 @@ fn rectangle(x: f32, y: f32, width: f32, height: f32, color: [u8; 4]) -> vitakit
         width,
         height,
         color,
+        corner_radii: [0.0; 4],
+    }
+}
+
+/// The radii of the corners are given clockwise from the top left.
+fn rounded(rectangle: vitakit_gxm::Rectangle, corner_radii: [f32; 4]) -> vitakit_gxm::Rectangle {
+    vitakit_gxm::Rectangle {
+        corner_radii,
+        ..rectangle
     }
 }
