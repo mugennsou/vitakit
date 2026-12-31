@@ -4,8 +4,11 @@ use std::collections;
 
 use anyhow::Context as _;
 
+use crate::text::{GlyphPictures, TextBlock};
+
 pub struct Views {
     views: collections::HashMap<nsh_core::NodeId, View>,
+    glyph_pictures: GlyphPictures,
 }
 
 #[derive(Default)]
@@ -14,15 +17,24 @@ struct View {
     frame: nsh_core::Bounds<nsh_core::Points>,
     background: nsh_core::Color,
     corner_radii: nsh_core::CornerRadii,
+    text: Option<Text>,
     /// From back to front.
     children: Vec<nsh_core::NodeId>,
 }
 
+struct Text {
+    /// Always a [`TextBlock`], from our text engine.
+    layout: nsh_core::TextLayout,
+    /// Where the text starts in the view, which can have a padding.
+    start: nsh_core::Point<nsh_core::Points>,
+}
+
 impl Views {
     /// Holds only the root, which NSH expects to exist.
-    pub fn new() -> Self {
+    pub fn new(glyph_pictures: GlyphPictures) -> Self {
         Self {
             views: collections::HashMap::from([(nsh_core::ROOT_ID, View::default())]),
+            glyph_pictures,
         }
     }
 
@@ -30,7 +42,7 @@ impl Views {
         match change {
             nsh_core::MountItem::Create {
                 id,
-                kind: nsh_core::ViewKind::View,
+                kind: nsh_core::ViewKind::View | nsh_core::ViewKind::Text,
             } => {
                 self.views.insert(id, View::default());
             }
@@ -45,8 +57,20 @@ impl Views {
                 view.background = style.background_color;
                 view.corner_radii = style.radii();
             }
+            nsh_core::MountItem::Text {
+                id,
+                layout,
+                content,
+                ..
+            } => {
+                self.glyph_pictures.add_missing(text_block(&layout)?)?;
+                self.view(id)?.text = Some(Text {
+                    layout,
+                    start: content.origin,
+                });
+            }
             nsh_core::MountItem::LayoutDirection { rtl: false } => {}
-            // The language of the text. Text itself is not supported yet, see `text.rs`.
+            // The language of the text. It makes no difference for the fonts that we have.
             nsh_core::MountItem::Command {
                 command: nsh_core::Command::TextLocale(_),
                 ..
@@ -58,11 +82,11 @@ impl Views {
     }
 
     /// What to draw, from back to front.
-    pub fn rectangles(&self) -> Vec<vitakit_gxm::Rectangle> {
-        let mut rectangles = Vec::new();
-        self.add_rectangles(nsh_core::ROOT_ID, 0.0, 0.0, &mut rectangles);
+    pub fn shapes(&self) -> anyhow::Result<Vec<vitakit_gxm::Shape<'_>>> {
+        let mut shapes = Vec::new();
+        self.add_shapes(nsh_core::ROOT_ID, 0.0, 0.0, &mut shapes)?;
 
-        rectangles
+        Ok(shapes)
     }
 
     fn insert(&mut self, parent: nsh_core::NodeId, child: nsh_core::NodeId) -> anyhow::Result<()> {
@@ -86,32 +110,48 @@ impl Views {
 
     /// Adds a view and then its children, which are in front of it. `parent_x` and `parent_y`
     /// are the place of its parent on the screen.
-    fn add_rectangles(
-        &self,
+    fn add_shapes<'a>(
+        &'a self,
         id: nsh_core::NodeId,
         parent_x: f32,
         parent_y: f32,
-        rectangles: &mut Vec<vitakit_gxm::Rectangle>,
-    ) {
+        shapes: &mut Vec<vitakit_gxm::Shape<'a>>,
+    ) -> anyhow::Result<()> {
         let view = &self.views[&id];
         let x = parent_x + view.frame.origin.x.0;
         let y = parent_y + view.frame.origin.y.0;
         // Makes radii smaller that are too large for the view, as in CSS.
         let corner_radii = view.corner_radii.fit(view.frame.size).to_array();
 
-        rectangles.push(vitakit_gxm::Rectangle {
+        shapes.push(vitakit_gxm::Shape::Rectangle(vitakit_gxm::Rectangle {
             x,
             y,
             width: view.frame.size.width.0,
             height: view.frame.size.height.0,
             color: view.background.0.to_be_bytes(),
             corner_radii: corner_radii.map(|radius| radius.0),
-        });
+        }));
+
+        if let Some(text) = &view.text {
+            let block = text_block(&text.layout)?;
+            let text_x = x + text.start.x.0;
+            let text_y = y + text.start.y.0;
+            shapes.extend(self.glyph_pictures.show(block, text_x, text_y));
+        }
 
         for child in &view.children {
-            self.add_rectangles(*child, x, y, rectangles);
+            self.add_shapes(*child, x, y, shapes)?;
         }
+
+        Ok(())
     }
+}
+
+/// What our text engine put into a layout.
+fn text_block(layout: &nsh_core::TextLayout) -> anyhow::Result<&TextBlock> {
+    layout
+        .downcast()
+        .context("the text does not come from the text engine of nsh-platform-vita")
 }
 
 /// Whether a style has nothing but a background and round corners.

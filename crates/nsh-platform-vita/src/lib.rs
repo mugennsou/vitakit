@@ -7,26 +7,40 @@ mod changes;
 mod text;
 mod views;
 
-use std::sync::mpsc;
+use std::{cell::RefCell, rc::Rc, sync::mpsc};
 
 use anyhow::Context as _;
 use nsh_core::{element, platform};
 use nsh_engine::logging;
 
-use crate::{changes::ChangeSender, text::NoText, views::Views};
+use crate::{
+    changes::ChangeSender,
+    text::{GlyphPictures, VitaTextEngine},
+    views::Views,
+};
+
+/// The system reads this to decide how much memory the main thread gets for function calls. The
+/// usual amount is too small for NSH, which calls functions inside each other for nested views.
+#[used]
+#[unsafe(no_mangle)]
+static sceUserMainThreadStackSize: u32 = 2 * 1024 * 1024;
 
 /// Runs an app until the user closes it.
 pub fn run_app(root: element::Root) -> anyhow::Result<()> {
     print_warnings();
 
     let mut gpu = vitakit_gxm::Gpu::start()?;
+    let fonts = Rc::new(RefCell::new(text::read_fonts()?));
 
     let (sender, changes) = mpsc::channel();
+    let text_engine = VitaTextEngine {
+        fonts: fonts.clone(),
+    };
     let mut engine =
-        nsh_engine::LocalEngine::start(engine_config(root), NoText, ChangeSender(sender))
+        nsh_engine::LocalEngine::start(engine_config(root), text_engine, ChangeSender(sender))
             .context("NSH could not start the app")?;
 
-    let mut views = Views::new();
+    let mut views = Views::new(GlyphPictures::new(fonts)?);
     loop {
         // Runs the code of the app that is due, which may send changes.
         engine.pump();
@@ -36,7 +50,7 @@ pub fn run_app(root: element::Root) -> anyhow::Result<()> {
         }
 
         // Waits for the screen, so the loop runs 60 times a second.
-        gpu.show(&views.rectangles())?;
+        gpu.show(&views.shapes()?)?;
     }
 }
 
