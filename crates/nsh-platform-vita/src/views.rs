@@ -4,14 +4,14 @@ use std::collections;
 
 use anyhow::Context as _;
 
-const BLACK: [u8; 3] = [0, 0, 0];
-
 pub struct Views {
     views: collections::HashMap<nsh_core::NodeId, View>,
 }
 
 #[derive(Default)]
 struct View {
+    /// The place in the parent and the size.
+    frame: nsh_core::Bounds<nsh_core::Points>,
     background: nsh_core::Color,
     /// From back to front.
     children: Vec<nsh_core::NodeId>,
@@ -38,7 +38,7 @@ impl Views {
                 child,
                 before: None,
             } => self.insert(parent, child)?,
-            nsh_core::MountItem::Frame { frame, .. } if fills_screen(frame) => {}
+            nsh_core::MountItem::Frame { id, frame } => self.view(id)?.frame = frame,
             nsh_core::MountItem::ViewStyle { id, style } if is_plain_background(&style) => {
                 self.view(id)?.background = style.background_color;
             }
@@ -54,9 +54,12 @@ impl Views {
         Ok(())
     }
 
-    /// The color of the frontmost view that has one, as every view fills the screen.
-    pub fn screen_color(&self) -> [u8; 3] {
-        self.color_over(BLACK, nsh_core::ROOT_ID)
+    /// What to draw, from back to front.
+    pub fn rectangles(&self) -> Vec<vitakit_gxm::Rectangle> {
+        let mut rectangles = Vec::new();
+        self.add_rectangles(nsh_core::ROOT_ID, 0.0, 0.0, &mut rectangles);
+
+        rectangles
     }
 
     fn insert(&mut self, parent: nsh_core::NodeId, child: nsh_core::NodeId) -> anyhow::Result<()> {
@@ -78,35 +81,39 @@ impl Views {
             .with_context(|| format!("NSH changed the view {id:?}, which does not exist"))
     }
 
-    /// The color after a view and its children are drawn over `color_behind`.
-    fn color_over(&self, color_behind: [u8; 3], id: nsh_core::NodeId) -> [u8; 3] {
+    /// Adds a view and then its children, which are in front of it. `parent_x` and `parent_y`
+    /// are the place of its parent on the screen.
+    fn add_rectangles(
+        &self,
+        id: nsh_core::NodeId,
+        parent_x: f32,
+        parent_y: f32,
+        rectangles: &mut Vec<vitakit_gxm::Rectangle>,
+    ) {
         let view = &self.views[&id];
-        let own_color = match view.background.0.to_be_bytes() {
-            [_, _, _, 0] => color_behind,
-            [red, green, blue, _] => [red, green, blue],
-        };
+        let x = parent_x + view.frame.origin.x.0;
+        let y = parent_y + view.frame.origin.y.0;
 
-        view.children
-            .iter()
-            .fold(own_color, |color, child| self.color_over(color, *child))
+        rectangles.push(vitakit_gxm::Rectangle {
+            x,
+            y,
+            width: view.frame.size.width.0,
+            height: view.frame.size.height.0,
+            color: view.background.0.to_be_bytes(),
+        });
+
+        for child in &view.children {
+            self.add_rectangles(*child, x, y, rectangles);
+        }
     }
 }
 
-fn fills_screen(frame: nsh_core::Bounds<nsh_core::Points>) -> bool {
-    let width = vitakit_gxm::SCREEN_WIDTH as f32;
-    let height = vitakit_gxm::SCREEN_HEIGHT as f32;
-
-    frame.origin == nsh_core::Point::new(nsh_core::Points(0.0), nsh_core::Points(0.0))
-        && frame.size == nsh_core::Size::new(nsh_core::Points(width), nsh_core::Points(height))
-}
-
-/// Whether a style has nothing but a background, which is opaque or not there at all.
+/// Whether a style has nothing but a background.
 fn is_plain_background(style: &nsh_core::ViewStyle) -> bool {
     let plain_background = nsh_core::ViewStyle {
         background_color: style.background_color,
         ..nsh_core::ViewStyle::default()
     };
-    let [_, _, _, alpha] = style.background_color.0.to_be_bytes();
 
-    *style == plain_background && matches!(alpha, 0 | 255)
+    *style == plain_background
 }

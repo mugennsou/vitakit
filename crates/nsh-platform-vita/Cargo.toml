@@ -10,4 +10,3 @@ anyhow = "1"
 nsh-core = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita" }
 nsh-engine = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita", default-features = false }
 vitakit-gxm = { path = "../vitakit-gxm" }
-vitasdk-sys = { version = "0.3", features = ["SceDisplay_stub"] }

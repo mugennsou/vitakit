@@ -12,7 +12,6 @@ use std::sync::mpsc;
 use anyhow::Context as _;
 use nsh_core::{element, platform};
 use nsh_engine::logging;
-use vitasdk_sys::*;
 
 use crate::{changes::ChangeSender, text::NoText, views::Views};
 
@@ -32,17 +31,12 @@ pub fn run_app(root: element::Root) -> anyhow::Result<()> {
         // Runs the code of the app that is due, which may send changes.
         engine.pump();
 
-        let mut has_changed = false;
         for change in changes.try_iter() {
             views.apply(change)?;
-            has_changed = true;
         }
 
-        if has_changed {
-            gpu.show_color(views.screen_color())?;
-        } else {
-            unsafe { sceDisplayWaitVblankStart() };
-        }
+        // Waits for the screen, so the loop runs 60 times a second.
+        gpu.show(&views.rectangles())?;
     }
 }
 
