@@ -1,6 +1,7 @@
 //! The command line of `cargo vitakit`.
 
 mod build;
+mod new;
 mod run;
 
 use std::path;
@@ -18,6 +19,12 @@ enum CargoCommand {
 
 #[derive(clap::Subcommand)]
 enum VitakitCommand {
+    /// Create an app that is ready to run
+    New {
+        /// The directory to create. Its name becomes the name of the app
+        directory: path::PathBuf,
+    },
+
     /// Build an app into a .vpk
     Build {
         /// The directory with the app's Cargo.toml
@@ -37,6 +44,7 @@ fn main() -> anyhow::Result<()> {
     let CargoCommand::Vitakit(command) = CargoCommand::parse();
 
     match command {
+        VitakitCommand::New { directory } => new::create_app(&directory),
         VitakitCommand::Build { directory } => build::build_app(&directory).map(drop),
         VitakitCommand::Run { directory } => run::run_app(&directory),
     }
