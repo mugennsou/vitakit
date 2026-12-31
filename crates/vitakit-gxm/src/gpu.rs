@@ -79,6 +79,15 @@ impl Gpu {
 
         Ok(())
     }
+
+    /// Waits until the GPU has drawn all pictures, so that textures can be written.
+    pub fn wait_until_drawn(&self) -> anyhow::Result<()> {
+        for frame in &self.frames {
+            frame.wait_until_drawn()?;
+        }
+
+        Ok(())
+    }
 }
 
 impl Drop for Gpu {

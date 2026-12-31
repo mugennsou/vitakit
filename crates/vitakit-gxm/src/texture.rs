@@ -50,7 +50,7 @@ impl Texture {
     }
 
     /// Replaces the pixels of a part, row by row. The GPU can still be drawing the last two
-    /// pictures, so they must not use this part.
+    /// pictures. If they use this part, call [`crate::Gpu::wait_until_drawn`] first.
     pub fn write(&mut self, part: TexturePart, pixels: &[u8]) {
         assert!(part.x + part.width <= self.width && part.y + part.height <= self.height);
         assert_eq!(pixels.len(), (part.width * part.height) as usize);
