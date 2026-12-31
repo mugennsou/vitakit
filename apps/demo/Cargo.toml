@@ -1,0 +1,13 @@
+[package]
+name = "demo"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[package.metadata.vita]
+title_id = "DEMO00001"
+title = "Demo"
+
+[dependencies]
+embedded-graphics = "0.8"
+vitasdk-sys = { version = "0.3", features = ["SceDisplay_stub", "SceSysmem_stub"] }
