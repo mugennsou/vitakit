@@ -4,6 +4,7 @@
 
 - `crates/cargo-vitakit`: the command, runs on the computer
 - `crates/vitakit-gxm`: draws with the GPU of the Vita
+- `crates/nsh-platform-vita`: runs apps made with NSH, a UI framework, on the Vita
 - `apps/*`: Vita apps
 
 ## Rules

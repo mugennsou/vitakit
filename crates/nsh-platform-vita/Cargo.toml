@@ -1,0 +1,13 @@
+[package]
+name = "nsh-platform-vita"
+version = "0.1.0"
+edition = "2024"
+description = "Runs apps made with NSH on the PlayStation Vita"
+publish = false
+
+[dependencies]
+anyhow = "1"
+nsh-core = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita" }
+nsh-engine = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita", default-features = false }
+vitakit-gxm = { path = "../vitakit-gxm" }
+vitasdk-sys = { version = "0.3", features = ["SceDisplay_stub"] }
