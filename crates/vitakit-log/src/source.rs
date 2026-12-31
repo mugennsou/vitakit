@@ -16,17 +16,14 @@ impl SourceNames {
         }
     }
 
-    /// `target` is the module that wrote the message, such as `nsh_engine::layout`. The crate
+    /// `target` is the module that wrote the message, such as `cosmic_text::shape`. The crate
     /// `log` finds it out by itself.
     pub fn find<'target>(&self, target: &'target str) -> &'target str {
         let crate_name = target.split("::").next().unwrap_or(target);
 
-        if self.is_app(crate_name) {
-            "app"
-        } else if crate_name == "nsh" || crate_name.starts_with("nsh_") {
-            "nsh"
-        } else {
-            crate_name
+        match self.is_app(crate_name) {
+            true => "app",
+            false => crate_name,
         }
     }
 

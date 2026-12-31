@@ -8,6 +8,7 @@
 //! ```
 
 mod destinations;
+mod latest_lines;
 mod line;
 mod source;
 
@@ -17,6 +18,8 @@ use std::{
 };
 
 use crate::{destinations::Destinations, source::SourceNames};
+
+pub use latest_lines::latest_lines;
 
 /// Starts the log. Calling it again does nothing.
 ///
@@ -63,6 +66,7 @@ impl log::Log for Log {
         let lines = line::format_lines(record.level(), source, &record.args().to_string());
 
         self.destinations.lock().unwrap().write(&lines);
+        latest_lines::keep(&lines);
     }
 
     fn flush(&self) {}
