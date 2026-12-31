@@ -7,7 +7,7 @@ use std::{ffi, mem, ptr};
 
 use vitasdk_sys::*;
 
-use crate::{SCREEN_HEIGHT, SCREEN_WIDTH, picture::Vertex, setup};
+use crate::{SCREEN_HEIGHT, SCREEN_WIDTH, setup, triangles::Vertex};
 
 static COLOR_VERTEX: Aligned<[u8; 344]> = Aligned(*include_bytes!("../shaders/color_v.gxp"));
 static COLOR_FRAGMENT: Aligned<[u8; 216]> = Aligned(*include_bytes!("../shaders/color_f.gxp"));

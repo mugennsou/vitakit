@@ -3,8 +3,8 @@
 use vitasdk_sys::*;
 
 use crate::{
-    Shape, context::Context, frame::Frame, gpu_memory::GpuMemory, picture, picture::Paint,
-    picture::Picture, setup, setup::RenderTarget, shader::Shaders,
+    Shape, context::Context, frame::Frame, gpu_memory::GpuMemory, setup, setup::RenderTarget,
+    shader::Shaders, triangles, triangles::Paint, triangles::Triangles,
 };
 
 /// One frame is on the screen, one waits for its turn and one is drawn.
@@ -28,7 +28,7 @@ impl Gpu {
         let context = Context::new()?;
         let render_target = setup::create_render_target()?;
         let shaders = Shaders::new()?;
-        let indices = picture::create_indices()?;
+        let indices = triangles::create_indices()?;
 
         let mut frames = Vec::new();
         for index in 0..FRAME_COUNT {
@@ -48,17 +48,17 @@ impl Gpu {
     /// Shows a black screen with shapes, the last one in front. Waits while two earlier
     /// pictures are not on the screen yet.
     pub fn show(&mut self, shapes: &[Shape]) -> anyhow::Result<()> {
-        let picture = Picture::new(shapes)?;
+        let triangles = Triangles::new(shapes)?;
 
         let previous_frame = (self.next_frame + FRAME_COUNT - 1) % FRAME_COUNT;
         let previous_sync_object = self.frames[previous_frame].sync_object;
         let frame = &mut self.frames[self.next_frame];
 
         frame.wait_until_drawn()?;
-        frame.vertices.write(&picture.vertices);
+        frame.vertices.write(&triangles.vertices);
 
         self.context.begin_scene(&self.render_target, frame)?;
-        for batch in &picture.batches {
+        for batch in &triangles.batches {
             match batch.paint {
                 Paint::VertexColors => self.context.use_vertex_colors(&self.shaders)?,
                 Paint::Texture(texture, color) => {

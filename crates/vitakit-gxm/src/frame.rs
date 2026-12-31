@@ -7,7 +7,7 @@ use vitasdk_sys::*;
 use crate::{
     SCREEN_HEIGHT, SCREEN_WIDTH,
     gpu_memory::{GpuMemory, MemoryKind},
-    picture,
+    triangles,
 };
 
 const BYTES_PER_PIXEL: u32 = 4;
@@ -33,7 +33,7 @@ impl Frame {
             SCREEN_WIDTH * SCREEN_HEIGHT * BYTES_PER_PIXEL,
         )?;
         let surface = describe_pixels(&pixels)?;
-        let vertices = GpuMemory::allocate(MemoryKind::Data, picture::VERTICES_SIZE as u32)?;
+        let vertices = GpuMemory::allocate(MemoryKind::Data, triangles::VERTICES_SIZE as u32)?;
 
         // The system has a place for these numbers, with room for many more than one a frame.
         let drawn = SceGxmNotification {

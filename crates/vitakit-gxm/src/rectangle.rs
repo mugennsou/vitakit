@@ -6,7 +6,7 @@
 
 use std::f32::consts;
 
-use crate::picture::Vertex;
+use crate::triangles::Vertex;
 
 /// In pixels, from the top left corner of the screen.
 #[derive(Clone, Copy, Debug)]

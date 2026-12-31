@@ -6,7 +6,7 @@ use vitasdk_sys::*;
 
 use crate::{
     gpu_memory::{GpuMemory, MemoryKind},
-    picture::Vertex,
+    triangles::Vertex,
 };
 
 /// The GPU reads rows whose length is a multiple of this.

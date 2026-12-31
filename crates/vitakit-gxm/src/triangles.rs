@@ -52,8 +52,8 @@ impl Vertex {
     }
 }
 
-/// A picture that is ready for the GPU.
-pub struct Picture<'a> {
+/// The shapes of one picture, as the GPU can draw them.
+pub struct Triangles<'a> {
     pub vertices: Vec<Vertex>,
     /// They cover all vertices, from back to front.
     pub batches: Vec<Batch<'a>>,
@@ -76,7 +76,7 @@ pub enum Paint<'a> {
     Texture(&'a Texture, [u8; 4]),
 }
 
-impl<'a> Picture<'a> {
+impl<'a> Triangles<'a> {
     /// Puts the shapes in front of a black background. Without it, the previous picture in the
     /// same memory would shine through.
     pub fn new(shapes: &[Shape<'a>]) -> anyhow::Result<Self> {
@@ -89,29 +89,29 @@ impl<'a> Picture<'a> {
             corner_radii: [0.0; 4],
         };
 
-        let mut picture = Self {
+        let mut triangles = Self {
             vertices: Vec::new(),
             batches: Vec::new(),
         };
-        picture.add(Paint::VertexColors, &background.create_vertices());
+        triangles.add(Paint::VertexColors, &background.create_vertices());
         for shape in shapes {
             match shape {
                 Shape::Rectangle(rectangle) => {
-                    picture.add(Paint::VertexColors, &rectangle.create_vertices());
+                    triangles.add(Paint::VertexColors, &rectangle.create_vertices());
                 }
                 Shape::Image(image) => {
                     let paint = Paint::Texture(image.texture, image.color);
-                    picture.add(paint, &image.create_vertices());
+                    triangles.add(paint, &image.create_vertices());
                 }
             }
         }
         anyhow::ensure!(
-            picture.vertices.len() <= MAX_PIECES * CORNERS_PER_PIECE,
+            triangles.vertices.len() <= MAX_PIECES * CORNERS_PER_PIECE,
             "the {} shapes have too many corners for one picture",
             shapes.len()
         );
 
-        Ok(picture)
+        Ok(triangles)
     }
 
     /// Adds pieces to the last batch, or starts a new one if they are painted differently.
