@@ -3,8 +3,9 @@
 use std::{cell::RefCell, collections, rc::Rc, sync::Arc};
 
 use nsh_core::TextEngine;
+use vitakit_fonts::{Family, Fonts, Run};
 
-use crate::text::{Family, Fonts, Run, TextBlock};
+use crate::text::TextBlock;
 
 /// The usual distance between two lines, for a font size of 1.
 const LINE_HEIGHT: f32 = 1.2;

@@ -3,8 +3,9 @@
 use std::{cell::RefCell, collections, rc::Rc};
 
 use anyhow::Context as _;
+use vitakit_fonts::Fonts;
 
-use crate::text::{Fonts, TextBlock};
+use crate::text::TextBlock;
 
 /// The width and the height of a texture. A Chinese character of usual size takes about
 /// 24 x 24 pixels, so there is room for more than fit on the screen.

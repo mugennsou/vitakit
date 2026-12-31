@@ -11,5 +11,6 @@ cosmic-text = { version = "0.19", default-features = false, features = ["no_std"
 etagere = "0.3"
 nsh-core = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita" }
 nsh-engine = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita", default-features = false }
+vitakit-fonts = { path = "../vitakit-fonts" }
 vitakit-gxm = { path = "../vitakit-gxm" }
 vitakit-input = { path = "../vitakit-input" }

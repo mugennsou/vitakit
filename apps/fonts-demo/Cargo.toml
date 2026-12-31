@@ -1,0 +1,15 @@
+[package]
+name = "fonts-demo"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[package.metadata.vita]
+title_id = "FNTD00001"
+title = "Fonts Demo"
+
+[dependencies]
+anyhow = "1"
+cosmic-text = { version = "0.19", default-features = false, features = ["no_std", "swash"] }
+vitakit-fonts = { path = "../../crates/vitakit-fonts" }
+vitakit-gxm = { path = "../../crates/vitakit-gxm" }

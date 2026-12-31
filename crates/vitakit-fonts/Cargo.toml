@@ -1,0 +1,10 @@
+[package]
+name = "vitakit-fonts"
+version = "0.1.0"
+edition = "2024"
+description = "Reads the fonts of the PlayStation Vita, and finds one for each character"
+publish = false
+
+[dependencies]
+anyhow = "1"
+cosmic-text = { version = "0.19", default-features = false, features = ["no_std", "swash"] }

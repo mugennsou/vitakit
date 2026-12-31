@@ -17,12 +17,13 @@ use std::{
 use anyhow::Context as _;
 use nsh_core::{element, platform};
 use nsh_engine::logging;
+use vitakit_fonts::Fonts;
 use vitakit_input::{Pad, TouchScreen};
 
 use crate::{
     changes::ChangeSender,
     focus::Focus,
-    text::{Fonts, GlyphPictures, VitaTextEngine},
+    text::{GlyphPictures, VitaTextEngine},
     views::Views,
 };
 

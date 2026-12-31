@@ -80,6 +80,7 @@ impl Family {
 /// The fonts that have been read. The Chinese one alone takes 8 MB, so a family is only read
 /// when a text needs it.
 pub struct Fonts {
+    /// The fonts in the form that `cosmic-text` needs.
     pub system: cosmic_text::FontSystem,
     /// The regular font of each family that has been read.
     regular_fonts: collections::HashMap<Family, Arc<cosmic_text::Font>>,
@@ -91,7 +92,14 @@ pub struct Run<'a> {
     pub text: &'a str,
 }
 
+impl Default for Fonts {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Fonts {
+    /// Reads nothing yet.
     pub fn new() -> Self {
         Self {
             system: cosmic_text::FontSystem::new_with_locale_and_db(
