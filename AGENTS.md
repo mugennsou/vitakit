@@ -10,6 +10,7 @@
 
 - Code is written to be read. A file reads from top to bottom in the order things happen, and a blank line separates steps.
 - Split a function when that makes it easier to read. Each part must be one meaningful step, named for what it does. Do not abbreviate names.
+- Readable code matters more than short code. Never remove code just to have fewer lines.
 - Put a blank line before a returned value, with or without `return`, in functions, closures, blocks and `match` arms. Bodies of a single line need none.
 - `crates/cargo-vitakit/src` holds only `main.rs` and one entry file for each command. The files a command uses go in the folder of the same name.
 - Write at most two path segments in code, not counting methods and enum variants. No `use` for names that have only two: `anyhow::Result`. For longer ones import the module: `use std::fs;`, then `fs::File`.

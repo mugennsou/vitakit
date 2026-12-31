@@ -14,6 +14,9 @@ use crate::{
 /// The GPU works on squares of this many pixels.
 const TILE_SIZE: u32 = 32;
 
+/// The size of the memory where the context keeps its own state.
+const CONTEXT_STATE_SIZE: usize = 2 * 1024;
+
 /// What the GPU needs to draw a picture, besides the pixels. All frames share it.
 pub struct RenderTarget {
     pub target: *mut SceGxmRenderTarget,
@@ -55,8 +58,8 @@ unsafe extern "C" fn put_on_screen(data: *const ffi::c_void) {
 
 /// The context takes the commands for the GPU.
 pub fn create_context() -> anyhow::Result<*mut SceGxmContext> {
-    // The context keeps its own state here until the app ends.
-    let state = Box::leak(Box::new([0_u64; 2 * 1024 / size_of::<u64>()]));
+    // `leak` keeps the memory until the app ends, as the system goes on using it.
+    let state = vec![0_u64; CONTEXT_STATE_SIZE / size_of::<u64>()].leak();
     let commands = GpuMemory::allocate(MemoryKind::Data, 128 * 1024)?;
     let vertex_data = GpuMemory::allocate(MemoryKind::Data, 2 * 1024 * 1024)?;
     let fragment_data = GpuMemory::allocate(MemoryKind::Data, 512 * 1024)?;
@@ -64,7 +67,7 @@ pub fn create_context() -> anyhow::Result<*mut SceGxmContext> {
 
     let parameters = SceGxmContextParams {
         hostMem: state.as_mut_ptr().cast(),
-        hostMemSize: size_of_val(state) as u32,
+        hostMemSize: CONTEXT_STATE_SIZE as u32,
         vdmRingBufferMem: commands.address,
         vdmRingBufferMemSize: commands.size,
         vertexRingBufferMem: vertex_data.address,
@@ -113,8 +116,10 @@ fn create_target() -> anyhow::Result<*mut SceGxmRenderTarget> {
 fn create_depth_surface() -> anyhow::Result<SceGxmDepthStencilSurface> {
     let width = SCREEN_WIDTH.next_multiple_of(TILE_SIZE);
     let height = SCREEN_HEIGHT.next_multiple_of(TILE_SIZE);
-    let depth = GpuMemory::allocate(MemoryKind::Data, width * height * 4)?;
-    let stencil = GpuMemory::allocate(MemoryKind::Data, width * height * 4)?;
+    let bytes_per_pixel = 4;
+    let size = width * height * bytes_per_pixel;
+    let depth = GpuMemory::allocate(MemoryKind::Data, size)?;
+    let stencil = GpuMemory::allocate(MemoryKind::Data, size)?;
 
     let mut surface = unsafe { mem::zeroed() };
     crate::check("sceGxmDepthStencilSurfaceInit", unsafe {

@@ -25,14 +25,22 @@ impl Gpu {
     pub fn start() -> anyhow::Result<Self> {
         setup::start_library()?;
 
+        let context = Context::new()?;
+        let render_target = setup::create_render_target()?;
+        let color_shader = ColorShader::new()?;
+        let rectangle_indices = rectangle::create_indices()?;
+
+        let mut frames = Vec::new();
+        for index in 0..FRAME_COUNT {
+            frames.push(Frame::new(index)?);
+        }
+
         Ok(Self {
-            context: Context::new()?,
-            render_target: setup::create_render_target()?,
-            color_shader: ColorShader::new()?,
-            rectangle_indices: rectangle::create_indices()?,
-            frames: (0..FRAME_COUNT)
-                .map(Frame::new)
-                .collect::<anyhow::Result<_>>()?,
+            context,
+            render_target,
+            color_shader,
+            rectangle_indices,
+            frames,
             next_frame: 0,
         })
     }
@@ -50,15 +58,13 @@ impl Gpu {
         frame.vertices.write(&vertices);
 
         self.context.begin_scene(&self.render_target, frame)?;
-        let drawn = self.context.draw(
-            &self.color_shader,
+        self.context.use_shader(&self.color_shader)?;
+        self.context.draw(
             &frame.vertices,
             &self.rectangle_indices,
             rectangle::count_indices(&vertices),
-        );
-        // A scene has to be ended even if drawing failed.
+        )?;
         self.context.end_scene(frame)?;
-        drawn?;
 
         frame.show_after(previous_sync_object)?;
         self.next_frame = (self.next_frame + 1) % FRAME_COUNT;
@@ -68,7 +74,8 @@ impl Gpu {
 }
 
 impl Drop for Gpu {
-    /// Waits until the last picture is on the screen.
+    /// Waits until the last picture is on the screen. After this, Rust drops the context, which
+    /// stops the GPU.
     fn drop(&mut self) {
         unsafe { sceGxmDisplayQueueFinish() };
     }

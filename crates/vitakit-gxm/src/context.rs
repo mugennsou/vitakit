@@ -32,45 +32,62 @@ impl Context {
                 &frame.surface,
                 &target.depth_surface,
             )
+        })?;
+
+        // Whatever is drawn later is in front, so the depth is neither compared nor kept.
+        unsafe {
+            sceGxmSetFrontDepthFunc(self.context, SCE_GXM_DEPTH_FUNC_ALWAYS);
+            sceGxmSetFrontDepthWriteEnable(self.context, SCE_GXM_DEPTH_WRITE_DISABLED);
+        }
+
+        Ok(())
+    }
+
+    /// Draws with a shader from here on.
+    pub fn use_shader(&self, shader: &ColorShader) -> anyhow::Result<()> {
+        unsafe {
+            sceGxmSetVertexProgram(self.context, shader.vertex_program);
+            sceGxmSetFragmentProgram(self.context, shader.fragment_program);
+        }
+
+        // The system hands out memory for the settings of the vertex program. The matrix is the
+        // only setting.
+        let mut settings = ptr::null_mut();
+        crate::check("sceGxmReserveVertexDefaultUniformBuffer", unsafe {
+            sceGxmReserveVertexDefaultUniformBuffer(self.context, &mut settings)
+        })?;
+
+        crate::check("sceGxmSetUniformDataF", unsafe {
+            sceGxmSetUniformDataF(
+                settings,
+                shader.matrix,
+                0,
+                shader::PIXELS_TO_GPU.len() as u32,
+                shader::PIXELS_TO_GPU.as_ptr(),
+            )
         })
     }
 
     /// Draws triangles. Each index is the number of a vertex, and three make a triangle.
     pub fn draw(
         &self,
-        shader: &ColorShader,
         vertices: &GpuMemory,
         indices: &GpuMemory,
         index_count: u32,
     ) -> anyhow::Result<()> {
-        unsafe {
-            // Whatever is drawn later is in front, so the depth is neither compared nor kept.
-            sceGxmSetFrontDepthFunc(self.context, SCE_GXM_DEPTH_FUNC_ALWAYS);
-            sceGxmSetFrontDepthWriteEnable(self.context, SCE_GXM_DEPTH_WRITE_DISABLED);
+        crate::check("sceGxmSetVertexStream", unsafe {
+            sceGxmSetVertexStream(self.context, 0, vertices.address)
+        })?;
 
-            sceGxmSetVertexProgram(self.context, shader.vertex_program);
-            sceGxmSetFragmentProgram(self.context, shader.fragment_program);
-
-            let mut settings = ptr::null_mut();
-            crate::check(
-                "sceGxmReserveVertexDefaultUniformBuffer",
-                sceGxmReserveVertexDefaultUniformBuffer(self.context, &mut settings),
-            )?;
-            let matrix = shader::PIXELS_TO_GPU;
-            sceGxmSetUniformDataF(settings, shader.matrix, 0, 16, matrix.as_ptr());
-
-            sceGxmSetVertexStream(self.context, 0, vertices.address);
-            crate::check(
-                "sceGxmDraw",
-                sceGxmDraw(
-                    self.context,
-                    SCE_GXM_PRIMITIVE_TRIANGLES,
-                    SCE_GXM_INDEX_FORMAT_U16,
-                    indices.address,
-                    index_count,
-                ),
+        crate::check("sceGxmDraw", unsafe {
+            sceGxmDraw(
+                self.context,
+                SCE_GXM_PRIMITIVE_TRIANGLES,
+                SCE_GXM_INDEX_FORMAT_U16,
+                indices.address,
+                index_count,
             )
-        }
+        })
     }
 
     /// Hands the commands to the GPU, and does not wait for it.
