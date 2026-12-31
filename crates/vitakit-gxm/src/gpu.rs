@@ -1,16 +1,23 @@
-//! Starts the GPU, shows pictures and stops the GPU again.
+//! Starts the GPU and draws pictures.
 
-use std::{ffi, ptr};
+use std::ffi;
 
 use vitasdk_sys::*;
 
-use crate::{SCREEN_HEIGHT, SCREEN_WIDTH, frame::Frame};
+use crate::{
+    Rectangle, SCREEN_HEIGHT, SCREEN_WIDTH, context::Context, frame::Frame, gpu_memory::GpuMemory,
+    rectangle, shader::ColorShader, target::RenderTarget,
+};
 
 /// One frame is on the screen, one waits for its turn and one is drawn.
 const FRAME_COUNT: usize = 3;
 
-/// The GPU, from its start until this value is dropped. There can be only one at a time.
+/// The GPU. An app can only start it once, and keeps it until the app ends.
 pub struct Gpu {
+    context: Context,
+    render_target: RenderTarget,
+    color_shader: ColorShader,
+    rectangle_indices: GpuMemory,
     frames: Vec<Frame>,
     /// The index of the frame that is drawn next.
     next_frame: usize,
@@ -18,29 +25,44 @@ pub struct Gpu {
 
 impl Gpu {
     pub fn start() -> anyhow::Result<Self> {
-        initialize()?;
+        start_library()?;
 
-        // Exists before its frames, so that the GPU is stopped if one cannot be created.
-        let mut gpu = Self {
-            frames: Vec::new(),
+        Ok(Self {
+            context: Context::new()?,
+            render_target: RenderTarget::new()?,
+            color_shader: ColorShader::new()?,
+            rectangle_indices: rectangle::create_indices()?,
+            frames: (0..FRAME_COUNT)
+                .map(Frame::new)
+                .collect::<anyhow::Result<_>>()?,
             next_frame: 0,
-        };
-        for _ in 0..FRAME_COUNT {
-            gpu.frames.push(Frame::new()?);
-        }
-
-        Ok(gpu)
+        })
     }
 
-    /// Fills the screen with a color, given as red, green and blue. Waits while two earlier
+    /// Shows a black screen with rectangles, the last one in front. Waits while two earlier
     /// pictures are not on the screen yet.
-    pub fn show_color(&mut self, color: [u8; 3]) -> anyhow::Result<()> {
-        let previous_frame = &self.frames[(self.next_frame + FRAME_COUNT - 1) % FRAME_COUNT];
-        let frame = &self.frames[self.next_frame];
+    pub fn show(&mut self, rectangles: &[Rectangle]) -> anyhow::Result<()> {
+        let vertices = rectangle::create_vertices(rectangles)?;
 
-        frame.fill(color)?;
-        frame.show_after(previous_frame)?;
+        let previous_frame = (self.next_frame + FRAME_COUNT - 1) % FRAME_COUNT;
+        let previous_sync_object = self.frames[previous_frame].sync_object;
+        let frame = &mut self.frames[self.next_frame];
 
+        frame.wait_until_drawn()?;
+        frame.vertices.write(&vertices);
+
+        self.context.begin_scene(&self.render_target, frame)?;
+        let drawn = self.context.draw(
+            &self.color_shader,
+            &frame.vertices,
+            &self.rectangle_indices,
+            rectangle::count_indices(&vertices),
+        );
+        // A scene has to be ended even if drawing failed.
+        self.context.end_scene(frame)?;
+        drawn?;
+
+        frame.show_after(previous_sync_object)?;
         self.next_frame = (self.next_frame + 1) % FRAME_COUNT;
 
         Ok(())
@@ -48,23 +70,14 @@ impl Gpu {
 }
 
 impl Drop for Gpu {
+    /// Waits until the last picture is on the screen.
     fn drop(&mut self) {
-        unsafe {
-            sceGxmTransferFinish();
-            sceGxmDisplayQueueFinish();
-
-            // The last frame is still visible. Turn the screen black before it is freed.
-            sceDisplaySetFrameBuf(ptr::null(), SCE_DISPLAY_SETBUF_NEXTFRAME);
-            sceDisplayWaitVblankStart();
-        }
-
-        self.frames.clear();
-
-        unsafe { sceGxmTerminate() };
+        unsafe { sceGxmDisplayQueueFinish() };
     }
 }
 
-fn initialize() -> anyhow::Result<()> {
+/// Starts the system library, which has to happen before anything else.
+fn start_library() -> anyhow::Result<()> {
     let parameters = SceGxmInitializeParams {
         flags: 0,
         displayQueueMaxPendingCount: FRAME_COUNT as u32 - 1,

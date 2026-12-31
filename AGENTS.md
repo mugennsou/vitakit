@@ -33,4 +33,4 @@
     cargo vitakit run apps/demo
     cargo vitakit run apps/gxm-demo
 
-Vita3K must show `hello vitakit` and close by itself after 10 seconds, then show red, green, blue and white and close by itself after 8 seconds.
+Vita3K must show `hello vitakit` and close by itself after 10 seconds, then show red, green, blue and a picture of overlapping rectangles and close by itself after 16 seconds.

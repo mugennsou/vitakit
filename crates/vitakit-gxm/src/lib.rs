@@ -1,12 +1,17 @@
 //! Draws on the PlayStation Vita's screen with its GPU, through the system library sceGxm.
 
+mod context;
 mod frame;
 mod gpu;
-mod video_memory;
+mod gpu_memory;
+mod rectangle;
+mod shader;
+mod target;
 
 use std::ffi;
 
 pub use gpu::Gpu;
+pub use rectangle::Rectangle;
 
 /// In pixels.
 pub const SCREEN_WIDTH: u32 = 960;
