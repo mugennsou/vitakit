@@ -107,6 +107,10 @@ fn cargo_build_command(
         .env("RUSTC_BOOTSTRAP", "1")
         .env("CARGO_PROFILE_RELEASE_PANIC", "abort");
 
+    // The linker cannot remove the symbols and keep the list of addresses. This is Cargo's
+    // default, and applies even if the app's Cargo.toml says `strip = true`.
+    command.env("CARGO_PROFILE_RELEASE_STRIP", "debuginfo");
+
     // vitasdk-sys looks for its libraries here.
     command.env("VITASDK", sdk_directory);
 
