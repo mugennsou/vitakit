@@ -1,0 +1,14 @@
+[package]
+name = "vitakit-log"
+version = "0.1.0"
+edition = "2024"
+description = "Shows what a PlayStation Vita app logs, and keeps it in a file"
+publish = false
+
+[dependencies]
+log = { version = "0.4", features = ["std"] }
+vitasdk-sys = { version = "0.3", features = [
+    "SceAppMgr_stub",
+    "SceKernelModulemgr_stub",
+    "SceRtc_stub",
+] }
