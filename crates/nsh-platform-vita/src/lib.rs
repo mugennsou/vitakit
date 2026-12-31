@@ -48,9 +48,7 @@ pub fn run_app(root: element::Root) -> anyhow::Result<()> {
         changes: sender,
         wants_frame: wants_frame.clone(),
     };
-    let text_engine = VitaTextEngine {
-        fonts: fonts.clone(),
-    };
+    let text_engine = VitaTextEngine::new(fonts.clone());
     let mut engine =
         nsh_engine::LocalEngine::start(engine_config(root), text_engine, change_sender)
             .context("NSH could not start the app")?;

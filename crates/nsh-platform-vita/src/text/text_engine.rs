@@ -1,16 +1,21 @@
 //! Tells NSH how large text is, and where its glyphs go.
 
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{cell::RefCell, collections, rc::Rc, sync::Arc};
 
 use nsh_core::TextEngine;
 
-use crate::text::{Family, Fonts, TextBlock};
+use crate::text::{Family, Fonts, Run, TextBlock};
 
 /// The usual distance between two lines, for a font size of 1.
 const LINE_HEIGHT: f32 = 1.2;
 
+/// Styles of this weight and above get a bold font. Regular is 400, and bold 700.
+const BOLD_FROM: u16 = 600;
+
 pub struct VitaTextEngine {
-    pub fonts: Rc<RefCell<Fonts>>,
+    fonts: Rc<RefCell<Fonts>>,
+    /// NSH prepares the same text again and again, but each warning is only printed once.
+    printed_warnings: RefCell<collections::HashSet<String>>,
 }
 
 /// A text whose glyphs are known. Its lines depend on the width, which changes.
@@ -46,6 +51,7 @@ impl TextEngine for VitaTextEngine {
         let runs = fonts
             .split(&text.text, is_japanese(text))
             .unwrap_or_else(|error| panic!("{error:#}"));
+        self.warn_about_missing_fonts(&style, &runs);
         buffer.set_rich_text(
             runs.iter()
                 .map(|run| (run.text, find_font(&style, run.family))),
@@ -54,7 +60,7 @@ impl TextEngine for VitaTextEngine {
             find_alignment(text.align),
         );
         buffer.shape_until_scroll(&mut fonts.system, false);
-        warn_about_missing_characters(&buffer);
+        self.warn_about_missing_characters(&buffer);
 
         PreparedText {
             text: RefCell::new(buffer),
@@ -128,9 +134,48 @@ impl TextEngine for VitaTextEngine {
 }
 
 impl VitaTextEngine {
+    pub fn new(fonts: Rc<RefCell<Fonts>>) -> Self {
+        Self {
+            fonts,
+            printed_warnings: RefCell::new(collections::HashSet::new()),
+        }
+    }
+
     fn break_into_lines(&self, text: &mut cosmic_text::Buffer, width: Option<nsh_core::Points>) {
         text.set_size(width.map(|width| width.0), None);
         text.shape_until_scroll(&mut self.fonts.borrow_mut().system, false);
+    }
+
+    /// Only the Latin family has bold and italic fonts. The others show the regular one.
+    fn warn_about_missing_fonts(&self, style: &nsh_core::ResolvedTextStyle, runs: &[Run]) {
+        let is_regular = style.font_weight < BOLD_FROM && !style.italic;
+        let is_latin = runs.iter().all(|run| run.family == Family::Latin);
+        if !is_regular && !is_latin {
+            self.warn("The Vita has no bold or italic font for Chinese and Japanese".to_string());
+        }
+    }
+
+    /// Fonts show an empty box for characters that they lack.
+    fn warn_about_missing_characters(&self, text: &cosmic_text::Buffer) {
+        for line in text.layout_runs() {
+            for glyph in line.glyphs {
+                // Fonts keep the empty box under this number.
+                if glyph.glyph_id == 0 {
+                    let character = &line.text[glyph.start..glyph.end];
+                    self.warn(format!(
+                        "The fonts of the Vita do not have the character {character:?}"
+                    ));
+                }
+            }
+        }
+    }
+
+    fn warn(&self, message: String) {
+        let mut printed_warnings = self.printed_warnings.borrow_mut();
+        if !printed_warnings.contains(&message) {
+            eprintln!("{message}");
+            printed_warnings.insert(message);
+        }
     }
 }
 
@@ -202,8 +247,8 @@ fn find_font(style: &nsh_core::ResolvedTextStyle, family: Family) -> cosmic_text
     }
 
     let weight = match style.font_weight {
-        ..600 => cosmic_text::Weight::NORMAL,
-        600.. => cosmic_text::Weight::BOLD,
+        ..BOLD_FROM => cosmic_text::Weight::NORMAL,
+        BOLD_FROM.. => cosmic_text::Weight::BOLD,
     };
     let slant = match style.italic {
         true => cosmic_text::Style::Italic,
@@ -220,18 +265,5 @@ fn find_alignment(align: nsh_core::TextAlign) -> Option<cosmic_text::Align> {
         nsh_core::TextAlign::Center => Some(cosmic_text::Align::Center),
         nsh_core::TextAlign::Right => Some(cosmic_text::Align::Right),
         nsh_core::TextAlign::Justify => Some(cosmic_text::Align::Justified),
-    }
-}
-
-/// Fonts show an empty box for characters that they lack.
-fn warn_about_missing_characters(text: &cosmic_text::Buffer) {
-    for line in text.layout_runs() {
-        for glyph in line.glyphs {
-            // Fonts keep the empty box under this number.
-            if glyph.glyph_id == 0 {
-                let character = &line.text[glyph.start..glyph.end];
-                eprintln!("The fonts of the Vita do not have the character {character:?}");
-            }
-        }
     }
 }

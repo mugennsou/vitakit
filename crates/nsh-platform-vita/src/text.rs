@@ -12,7 +12,7 @@ mod glyph_pictures;
 mod text_block;
 mod text_engine;
 
-pub use fonts::{Family, Fonts};
+pub use fonts::{Family, Fonts, Run};
 pub use glyph_pictures::GlyphPictures;
 pub use text_block::TextBlock;
 pub use text_engine::VitaTextEngine;
