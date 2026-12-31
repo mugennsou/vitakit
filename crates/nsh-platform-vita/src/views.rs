@@ -119,15 +119,27 @@ impl Views {
 
     /// What to draw, from back to front.
     pub fn shapes(&mut self) -> anyhow::Result<Vec<vitakit_gxm::Shape<'_>>> {
+        let places = self.places();
+
         self.glyph_pictures.start_screen();
-        for view in self.views.values() {
-            if let Some(text) = &view.text {
+        for place in &places {
+            if let Some(text) = &self.views[&place.id].text {
                 self.glyph_pictures.prepare(text_block(&text.layout)?)?;
             }
         }
 
         let mut shapes = Vec::new();
-        self.add_shapes(nsh_core::ROOT_ID, 0.0, 0.0, &mut shapes)?;
+        for place in &places {
+            let view = &self.views[&place.id];
+            shapes.push(vitakit_gxm::Shape::Rectangle(find_rectangle(view, place)));
+
+            if let Some(text) = &view.text {
+                let block = text_block(&text.layout)?;
+                let x = place.x + text.start.x.0;
+                let y = place.y + text.start.y.0;
+                shapes.extend(self.glyph_pictures.show(block, x, y));
+            }
+        }
 
         Ok(shapes)
     }
@@ -151,7 +163,7 @@ impl Views {
             .with_context(|| format!("NSH changed the view {id:?}, which does not exist"))
     }
 
-    /// Where all views are, from back to front.
+    /// Where all views are, from back to front: a view, and then its children in front of it.
     fn places(&self) -> Vec<Place> {
         let mut places = Vec::new();
         self.add_places(nsh_core::ROOT_ID, 0.0, 0.0, None, &mut places);
@@ -191,44 +203,6 @@ impl Views {
             self.add_places(*child, x, y, pressed_view, places);
         }
     }
-
-    /// Adds a view and then its children, which are in front of it. `parent_x` and `parent_y`
-    /// are the place of its parent on the screen.
-    fn add_shapes<'a>(
-        &'a self,
-        id: nsh_core::NodeId,
-        parent_x: f32,
-        parent_y: f32,
-        shapes: &mut Vec<vitakit_gxm::Shape<'a>>,
-    ) -> anyhow::Result<()> {
-        let view = &self.views[&id];
-        let x = parent_x + view.frame.origin.x.0;
-        let y = parent_y + view.frame.origin.y.0;
-        // Makes radii smaller that are too large for the view, as in CSS.
-        let corner_radii = view.corner_radii.fit(view.frame.size).to_array();
-
-        shapes.push(vitakit_gxm::Shape::Rectangle(vitakit_gxm::Rectangle {
-            x,
-            y,
-            width: view.frame.size.width.0,
-            height: view.frame.size.height.0,
-            color: view.background.0.to_be_bytes(),
-            corner_radii: corner_radii.map(|radius| radius.0),
-        }));
-
-        if let Some(text) = &view.text {
-            let block = text_block(&text.layout)?;
-            let text_x = x + text.start.x.0;
-            let text_y = y + text.start.y.0;
-            shapes.extend(self.glyph_pictures.show(block, text_x, text_y));
-        }
-
-        for child in &view.children {
-            self.add_shapes(*child, x, y, shapes)?;
-        }
-
-        Ok(())
-    }
 }
 
 impl Place {
@@ -245,6 +219,21 @@ impl Place {
 
     pub fn center_y(&self) -> f32 {
         self.y + self.height / 2.0
+    }
+}
+
+/// The background of a view.
+fn find_rectangle(view: &View, place: &Place) -> vitakit_gxm::Rectangle {
+    // Makes radii smaller that are too large for the view, as in CSS.
+    let corner_radii = view.corner_radii.fit(view.frame.size).to_array();
+
+    vitakit_gxm::Rectangle {
+        x: place.x,
+        y: place.y,
+        width: place.width,
+        height: place.height,
+        color: view.background.0.to_be_bytes(),
+        corner_radii: corner_radii.map(|radius| radius.0),
     }
 }
 
