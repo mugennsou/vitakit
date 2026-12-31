@@ -10,7 +10,11 @@ mod text;
 mod touch_screen;
 mod views;
 
-use std::{cell::RefCell, rc::Rc, sync::mpsc};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    sync::{Arc, atomic, mpsc},
+};
 
 use anyhow::Context as _;
 use nsh_core::{element, platform};
@@ -39,11 +43,16 @@ pub fn run_app(root: element::Root) -> anyhow::Result<()> {
     let fonts = Rc::new(RefCell::new(Fonts::new()));
 
     let (sender, changes) = mpsc::channel();
+    let wants_frame = Arc::new(atomic::AtomicBool::new(false));
+    let change_sender = ChangeSender {
+        changes: sender,
+        wants_frame: wants_frame.clone(),
+    };
     let text_engine = VitaTextEngine {
         fonts: fonts.clone(),
     };
     let mut engine =
-        nsh_engine::LocalEngine::start(engine_config(root), text_engine, ChangeSender(sender))
+        nsh_engine::LocalEngine::start(engine_config(root), text_engine, change_sender)
             .context("NSH could not start the app")?;
 
     let mut views = Views::new(GlyphPictures::new(fonts));
@@ -63,6 +72,11 @@ pub fn run_app(root: element::Root) -> anyhow::Result<()> {
 
         // Waits for the screen, so the loop runs 60 times a second.
         gpu.show(&views.shapes()?)?;
+
+        // Tells NSH that a picture was shown, if it waits for that, such as in an animation.
+        if wants_frame.swap(false, atomic::Ordering::Relaxed) {
+            engine.control().frame();
+        }
     }
 }
 
