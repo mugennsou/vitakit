@@ -9,7 +9,9 @@ title_id = "DEMO00001"
 title = "Demo"
 
 [dependencies]
-embedded-graphics = "0.8"
+anyhow = "1"
 log = "0.4"
+vitakit-fonts = { path = "../../crates/vitakit-fonts" }
+vitakit-gxm = { path = "../../crates/vitakit-gxm" }
+vitakit-input = { path = "../../crates/vitakit-input" }
 vitakit-log = { path = "../../crates/vitakit-log" }
-vitasdk-sys = { version = "0.3", features = ["SceDisplay_stub", "SceSysmem_stub"] }

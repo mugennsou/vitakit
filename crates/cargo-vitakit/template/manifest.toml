@@ -9,7 +9,9 @@ title_id = "{title_id}"
 title = "{name}"
 
 [dependencies]
-embedded-graphics = "0.8"
+anyhow = "1"
 log = "0.4"
+vitakit-fonts = { git = "ssh://git@github.com/mugennsou/vitakit.git" }
+vitakit-gxm = { git = "ssh://git@github.com/mugennsou/vitakit.git" }
+vitakit-input = { git = "ssh://git@github.com/mugennsou/vitakit.git" }
 vitakit-log = { git = "ssh://git@github.com/mugennsou/vitakit.git" }
-vitasdk-sys = { version = "0.3", features = ["SceDisplay_stub", "SceSysmem_stub"] }

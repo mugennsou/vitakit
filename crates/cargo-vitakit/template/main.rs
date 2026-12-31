@@ -1,82 +1,61 @@
-//! Shows a line of text for 10 seconds.
+//! Logs what the user presses and touches, and shows the end of the log on the screen.
 
-use std::{convert, ptr, slice, thread, time};
+use vitakit_fonts::Fonts;
+use vitakit_gxm::{Gpu, Image, Shape, Texture, TexturePart};
+use vitakit_input::{Pad, PadEvent, TouchEvent, TouchScreen};
 
-use embedded_graphics::{mono_font, mono_font::ascii, pixelcolor, prelude::*, text};
-use vitasdk_sys::*;
+const FONT_SIZE: f32 = 24.0;
 
-const SCREEN_WIDTH: usize = 960;
-const SCREEN_HEIGHT: usize = 544;
+/// How many lines of the log fit on the screen, below the title.
+const LOG_LINE_COUNT: usize = 10;
 
-fn main() {
+/// The picture with the text, in pixels.
+const PICTURE: TexturePart = TexturePart {
+    x: 0,
+    y: 0,
+    width: 880,
+    height: 464,
+};
+
+fn main() -> anyhow::Result<()> {
     vitakit_log::start();
-    log::info!("hello log");
 
-    let mut screen = Screen::open();
+    let mut gpu = Gpu::start()?;
+    let mut pad = Pad::new()?;
+    let mut touch_screen = TouchScreen::new()?;
+    let mut fonts = Fonts::new();
+    let mut texture = Texture::new(PICTURE.width, PICTURE.height)?;
 
-    let white_text = mono_font::MonoTextStyle::new(&ascii::FONT_10X20, pixelcolor::Rgb888::WHITE);
-    text::Text::new("hello vitakit", Point::new(40, 60), white_text)
-        .draw(&mut screen)
-        .unwrap();
+    log::info!("press a button or touch the screen");
+    let mut shown_text = String::new();
 
-    thread::sleep(time::Duration::from_secs(10));
-}
-
-/// The pixels on the screen, row by row.
-struct Screen {
-    pixels: &'static mut [u32],
-}
-
-impl Screen {
-    /// Asks the system for graphics memory and shows it on the screen.
-    fn open() -> Self {
-        let mut memory = ptr::null_mut();
-        unsafe {
-            let block = sceKernelAllocMemBlock(
-                c"screen".as_ptr(),
-                SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW,
-                2 * 1024 * 1024,
-                ptr::null_mut(),
-            );
-            sceKernelGetMemBlockBase(block, &mut memory);
-
-            let frame = SceDisplayFrameBuf {
-                size: size_of::<SceDisplayFrameBuf>() as u32,
-                base: memory,
-                pitch: SCREEN_WIDTH as u32,
-                pixelformat: SCE_DISPLAY_PIXELFORMAT_A8B8G8R8,
-                width: SCREEN_WIDTH as u32,
-                height: SCREEN_HEIGHT as u32,
-            };
-            sceDisplaySetFrameBuf(&frame, SCE_DISPLAY_SETBUF_NEXTFRAME);
-
-            Self {
-                pixels: slice::from_raw_parts_mut(memory.cast(), SCREEN_WIDTH * SCREEN_HEIGHT),
+    // Runs 60 times a second, until the user closes the app.
+    loop {
+        for event in pad.read()? {
+            if let PadEvent::Pressed(button) = event {
+                log::info!("pressed {button:?}");
             }
         }
-    }
-}
 
-/// Lets embedded-graphics draw on the screen.
-impl DrawTarget for Screen {
-    type Color = pixelcolor::Rgb888;
-    type Error = convert::Infallible;
-
-    fn draw_iter<Pixels>(&mut self, pixels: Pixels) -> Result<(), convert::Infallible>
-    where
-        Pixels: IntoIterator<Item = Pixel<pixelcolor::Rgb888>>,
-    {
-        for Pixel(point, color) in pixels {
-            let index = point.y as usize * SCREEN_WIDTH + point.x as usize;
-            self.pixels[index] = u32::from_le_bytes([color.r(), color.g(), color.b(), 255]);
+        if let Some(TouchEvent::Pressed { x, y }) = touch_screen.read()? {
+            log::info!("touched {x:.0}, {y:.0}");
         }
 
-        Ok(())
-    }
-}
+        let log_lines = vitakit_log::latest_lines(LOG_LINE_COUNT);
+        let text = format!("hello vitakit\n\n{}", log_lines.join("\n"));
+        if text != shown_text {
+            let pixels = fonts.draw_text(&text, FONT_SIZE, PICTURE.width, PICTURE.height)?;
+            gpu.wait_until_drawn()?;
+            texture.write(PICTURE, &pixels);
+            shown_text = text;
+        }
 
-impl OriginDimensions for Screen {
-    fn size(&self) -> Size {
-        Size::new(SCREEN_WIDTH as u32, SCREEN_HEIGHT as u32)
+        gpu.show(&[Shape::Image(Image {
+            x: 40.0,
+            y: 40.0,
+            texture: &texture,
+            part: PICTURE,
+            color: [255, 255, 255, 255],
+        })])?;
     }
 }

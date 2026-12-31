@@ -36,4 +36,5 @@
     cargo clippy -p cargo-vitakit -- -D warnings
     cargo vitakit run apps/demo
 
-Vita3K must show `hello vitakit` and close by itself after 10 seconds.
+Vita3K must show `hello vitakit`, and the terminal and the screen must show each button that is
+pressed and each touch. The app runs until Vita3K is closed.
