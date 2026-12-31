@@ -66,10 +66,17 @@ impl GpuMemory {
 
     /// Copies values to the start of the block. The GPU must not be reading it.
     pub fn write<Value: Copy>(&mut self, values: &[Value]) {
-        assert!(size_of_val(values) <= self.size as usize);
+        self.write_at(0, values);
+    }
+
+    /// Copies values to the block, `start` bytes from its start. The GPU must not be reading
+    /// that part.
+    pub fn write_at<Value: Copy>(&mut self, start: usize, values: &[Value]) {
+        assert!(start + size_of_val(values) <= self.size as usize);
 
         unsafe {
-            ptr::copy_nonoverlapping(values.as_ptr(), self.address.cast(), values.len());
+            let target = self.address.byte_add(start);
+            ptr::copy_nonoverlapping(values.as_ptr(), target.cast(), values.len());
         }
     }
 }

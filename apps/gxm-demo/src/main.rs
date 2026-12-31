@@ -1,9 +1,14 @@
 //! Shows everything that `vitakit-gxm` can do, each picture for 4 seconds.
 
+use vitakit_gxm::{Image, Rectangle, Shape, Texture, TexturePart};
+
 const RED: [u8; 4] = [255, 0, 0, 255];
 const GREEN: [u8; 4] = [0, 255, 0, 255];
 const BLUE: [u8; 4] = [0, 0, 255, 255];
 const HALF_WHITE: [u8; 4] = [255, 255, 255, 128];
+
+/// The width and the height of the texture, in pixels.
+const TEXTURE_SIZE: u32 = 240;
 
 fn main() -> anyhow::Result<()> {
     let mut gpu = vitakit_gxm::Gpu::start()?;
@@ -26,46 +31,106 @@ fn main() -> anyhow::Result<()> {
     show_for_4_seconds(
         &mut gpu,
         &[
-            rounded(rectangle(80.0, 72.0, 240.0, 240.0, RED), [40.0; 4]),
+            rounded(80.0, 72.0, 240.0, 240.0, RED, [40.0; 4]),
             // With half of its width as the radius, a square becomes a circle.
-            rounded(rectangle(360.0, 72.0, 240.0, 240.0, GREEN), [120.0; 4]),
+            rounded(360.0, 72.0, 240.0, 240.0, GREEN, [120.0; 4]),
             // Each corner can be different.
-            rounded(
-                rectangle(640.0, 72.0, 240.0, 240.0, BLUE),
-                [0.0, 20.0, 60.0, 120.0],
-            ),
-            rounded(rectangle(40.0, 192.0, 880.0, 280.0, HALF_WHITE), [24.0; 4]),
+            rounded(640.0, 72.0, 240.0, 240.0, BLUE, [0.0, 20.0, 60.0, 120.0]),
+            rounded(40.0, 192.0, 880.0, 280.0, HALF_WHITE, [24.0; 4]),
+        ],
+    )?;
+
+    let texture = create_checkered_texture()?;
+    let whole_texture = TexturePart {
+        x: 0,
+        y: 0,
+        width: TEXTURE_SIZE,
+        height: TEXTURE_SIZE,
+    };
+    // The lower right quarter.
+    let quarter = TexturePart {
+        x: TEXTURE_SIZE / 2,
+        y: TEXTURE_SIZE / 2,
+        width: TEXTURE_SIZE / 2,
+        height: TEXTURE_SIZE / 2,
+    };
+    show_for_4_seconds(
+        &mut gpu,
+        &[
+            image(80.0, 72.0, &texture, whole_texture, RED),
+            image(360.0, 72.0, &texture, whole_texture, GREEN),
+            image(640.0, 72.0, &texture, quarter, BLUE),
+            rectangle(40.0, 192.0, 880.0, 280.0, HALF_WHITE),
+            image(360.0, 252.0, &texture, whole_texture, HALF_WHITE),
         ],
     )
 }
 
 /// Draws the picture again for each refresh of the screen, as a game does. There are 60 a second.
-fn show_for_4_seconds(
-    gpu: &mut vitakit_gxm::Gpu,
-    rectangles: &[vitakit_gxm::Rectangle],
-) -> anyhow::Result<()> {
+fn show_for_4_seconds(gpu: &mut vitakit_gxm::Gpu, shapes: &[Shape]) -> anyhow::Result<()> {
     for _ in 0..4 * 60 {
-        gpu.show(rectangles)?;
+        gpu.show(shapes)?;
     }
 
     Ok(())
 }
 
-fn rectangle(x: f32, y: f32, width: f32, height: f32, color: [u8; 4]) -> vitakit_gxm::Rectangle {
-    vitakit_gxm::Rectangle {
+/// Every other square is empty. The filled ones get stronger from the left to the right.
+fn create_checkered_texture() -> anyhow::Result<Texture> {
+    let square_size = 30;
+
+    let mut pixels = Vec::new();
+    for y in 0..TEXTURE_SIZE {
+        for x in 0..TEXTURE_SIZE {
+            let is_filled = (x / square_size + y / square_size) % 2 == 0;
+            let strength = 255 * (x + 1) / TEXTURE_SIZE;
+            pixels.push(if is_filled { strength as u8 } else { 0 });
+        }
+    }
+
+    let mut texture = Texture::new(TEXTURE_SIZE, TEXTURE_SIZE)?;
+    texture.write(
+        TexturePart {
+            x: 0,
+            y: 0,
+            width: TEXTURE_SIZE,
+            height: TEXTURE_SIZE,
+        },
+        &pixels,
+    );
+
+    Ok(texture)
+}
+
+fn rectangle(x: f32, y: f32, width: f32, height: f32, color: [u8; 4]) -> Shape<'static> {
+    rounded(x, y, width, height, color, [0.0; 4])
+}
+
+/// The radii of the corners are given clockwise from the top left.
+fn rounded(
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    color: [u8; 4],
+    corner_radii: [f32; 4],
+) -> Shape<'static> {
+    Shape::Rectangle(Rectangle {
         x,
         y,
         width,
         height,
         color,
-        corner_radii: [0.0; 4],
-    }
+        corner_radii,
+    })
 }
 
-/// The radii of the corners are given clockwise from the top left.
-fn rounded(rectangle: vitakit_gxm::Rectangle, corner_radii: [f32; 4]) -> vitakit_gxm::Rectangle {
-    vitakit_gxm::Rectangle {
-        corner_radii,
-        ..rectangle
-    }
+fn image(x: f32, y: f32, texture: &Texture, part: TexturePart, color: [u8; 4]) -> Shape<'_> {
+    Shape::Image(Image {
+        x,
+        y,
+        texture,
+        part,
+        color,
+    })
 }

@@ -5,7 +5,8 @@ use std::ptr;
 use vitasdk_sys::*;
 
 use crate::{
-    frame::Frame, gpu_memory::GpuMemory, setup, setup::RenderTarget, shader, shader::ColorShader,
+    Texture, frame::Frame, gpu_memory::GpuMemory, setup, setup::RenderTarget, shader,
+    shader::Shader, shader::Shaders,
 };
 
 pub struct Context {
@@ -43,8 +44,42 @@ impl Context {
         Ok(())
     }
 
-    /// Draws with a shader from here on.
-    pub fn use_shader(&self, shader: &ColorShader) -> anyhow::Result<()> {
+    /// Fills what is drawn from here on with the colors of the vertices.
+    pub fn use_vertex_colors(&self, shaders: &Shaders) -> anyhow::Result<()> {
+        self.use_shader(&shaders.color)
+    }
+
+    /// Fills what is drawn from here on with a texture, in a color.
+    pub fn use_texture(
+        &self,
+        shaders: &Shaders,
+        texture: &Texture,
+        color: [u8; 4],
+    ) -> anyhow::Result<()> {
+        self.use_shader(&shaders.texture)?;
+
+        // The color is the only setting of the fragment program, which counts from 0 to 1.
+        let color = color.map(|part| f32::from(part) / 255.0);
+        let mut settings = ptr::null_mut();
+        crate::check("sceGxmReserveFragmentDefaultUniformBuffer", unsafe {
+            sceGxmReserveFragmentDefaultUniformBuffer(self.context, &mut settings)
+        })?;
+        crate::check("sceGxmSetUniformDataF", unsafe {
+            sceGxmSetUniformDataF(
+                settings,
+                shaders.texture_color,
+                0,
+                color.len() as u32,
+                color.as_ptr(),
+            )
+        })?;
+
+        crate::check("sceGxmSetFragmentTexture", unsafe {
+            sceGxmSetFragmentTexture(self.context, 0, &texture.description)
+        })
+    }
+
+    fn use_shader(&self, shader: &Shader) -> anyhow::Result<()> {
         unsafe {
             sceGxmSetVertexProgram(self.context, shader.vertex_program);
             sceGxmSetFragmentProgram(self.context, shader.fragment_program);
@@ -69,23 +104,26 @@ impl Context {
     }
 
     /// Draws triangles. Each index is the number of a vertex, and three make a triangle.
+    /// `first_index` says where to start in `indices`.
     pub fn draw(
         &self,
         vertices: &GpuMemory,
         indices: &GpuMemory,
-        index_count: u32,
+        first_index: usize,
+        index_count: usize,
     ) -> anyhow::Result<()> {
         crate::check("sceGxmSetVertexStream", unsafe {
             sceGxmSetVertexStream(self.context, 0, vertices.address)
         })?;
 
+        let indices: *const u16 = indices.address.cast();
         crate::check("sceGxmDraw", unsafe {
             sceGxmDraw(
                 self.context,
                 SCE_GXM_PRIMITIVE_TRIANGLES,
                 SCE_GXM_INDEX_FORMAT_U16,
-                indices.address,
-                index_count,
+                indices.add(first_index).cast(),
+                index_count as u32,
             )
         })
     }

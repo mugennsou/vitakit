@@ -6,7 +6,7 @@
 
 use std::f32::consts;
 
-use crate::{Rectangle, rectangle::Vertex};
+use crate::{Rectangle, picture::Vertex, rectangle};
 
 /// A point on the edge of the shape, and the two sides of the band there.
 struct EdgePoint {
@@ -88,10 +88,10 @@ fn fill_inside(edge: &[EdgePoint], color: [u8; 4]) -> Vec<Vertex> {
         let last = (index + 2) % edge.len();
 
         vertices.extend([
-            Vertex::new(edge[0].inner, color),
-            Vertex::new(edge[index].inner, color),
-            Vertex::new(edge[index + 1].inner, color),
-            Vertex::new(edge[last].inner, color),
+            rectangle::colored(edge[0].inner, color),
+            rectangle::colored(edge[index].inner, color),
+            rectangle::colored(edge[index + 1].inner, color),
+            rectangle::colored(edge[last].inner, color),
         ]);
     }
 
@@ -108,10 +108,10 @@ fn draw_band(edge: &[EdgePoint], color: [u8; 4]) -> Vec<Vertex> {
         let next = &edge[(index + 1) % edge.len()];
 
         vertices.extend([
-            Vertex::new(point.outer, transparent),
-            Vertex::new(next.outer, transparent),
-            Vertex::new(next.inner, color),
-            Vertex::new(point.inner, color),
+            rectangle::colored(point.outer, transparent),
+            rectangle::colored(next.outer, transparent),
+            rectangle::colored(next.inner, color),
+            rectangle::colored(point.inner, color),
         ]);
     }
 

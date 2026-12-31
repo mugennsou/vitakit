@@ -1,5 +1,5 @@
-//! The shader that fills triangles with a color. A shader is a pair of programs that run on
-//! the GPU: the vertex program places the corners, and the fragment program colors the pixels.
+//! The shaders. A shader is a pair of programs that run on the GPU: the vertex program places
+//! the corners of triangles, and the fragment program colors the pixels in them.
 //!
 //! The programs come from libvita2d. Apps have to ship their license, which is next to them.
 
@@ -7,10 +7,13 @@ use std::{ffi, mem, ptr};
 
 use vitasdk_sys::*;
 
-use crate::{SCREEN_HEIGHT, SCREEN_WIDTH, rectangle::Vertex, setup};
+use crate::{SCREEN_HEIGHT, SCREEN_WIDTH, picture::Vertex, setup};
 
-static VERTEX_CODE: Aligned<[u8; 344]> = Aligned(*include_bytes!("../shaders/color_v.gxp"));
-static FRAGMENT_CODE: Aligned<[u8; 216]> = Aligned(*include_bytes!("../shaders/color_f.gxp"));
+static COLOR_VERTEX: Aligned<[u8; 344]> = Aligned(*include_bytes!("../shaders/color_v.gxp"));
+static COLOR_FRAGMENT: Aligned<[u8; 216]> = Aligned(*include_bytes!("../shaders/color_f.gxp"));
+static TEXTURE_VERTEX: Aligned<[u8; 344]> = Aligned(*include_bytes!("../shaders/texture_v.gxp"));
+static TEXTURE_FRAGMENT: Aligned<[u8; 296]> =
+    Aligned(*include_bytes!("../shaders/texture_tint_f.gxp"));
 
 /// The GPU only accepts programs at an address that is a multiple of 16.
 #[repr(align(16))]
@@ -27,21 +30,65 @@ pub const PIXELS_TO_GPU: [f32; 16] = [
     -1.0, 1.0, 0.0, 1.0,
 ];
 
-pub struct ColorShader {
+pub struct Shaders {
+    /// Fills triangles with the colors of their corners.
+    pub color: Shader,
+    /// Fills triangles with a texture, in one color.
+    pub texture: Shader,
+    /// Where the fragment program of [`Self::texture`] expects the color.
+    pub texture_color: *const SceGxmProgramParameter,
+}
+
+pub struct Shader {
     pub vertex_program: *mut SceGxmVertexProgram,
     pub fragment_program: *mut SceGxmFragmentProgram,
     /// Where the vertex program expects [`PIXELS_TO_GPU`].
     pub matrix: *const SceGxmProgramParameter,
 }
 
-impl ColorShader {
+impl Shaders {
     pub fn new() -> anyhow::Result<Self> {
         let patcher = setup::create_shader_patcher()?;
-        let vertex_code: *const SceGxmProgram = (&raw const VERTEX_CODE).cast();
-        let fragment_code: *const SceGxmProgram = (&raw const FRAGMENT_CODE).cast();
+
+        let color_vertex: *const SceGxmProgram = (&raw const COLOR_VERTEX).cast();
+        let color_fragment: *const SceGxmProgram = (&raw const COLOR_FRAGMENT).cast();
+        let color_input = SceGxmVertexAttribute {
+            streamIndex: 0,
+            offset: mem::offset_of!(Vertex, color) as u16,
+            // A byte from 0 to 255 becomes a number from 0 to 1.
+            format: SCE_GXM_ATTRIBUTE_FORMAT_U8N as u8,
+            componentCount: 4,
+            regIndex: find_register(color_vertex, c"aColor")?,
+        };
+
+        let texture_vertex: *const SceGxmProgram = (&raw const TEXTURE_VERTEX).cast();
+        let texture_fragment: *const SceGxmProgram = (&raw const TEXTURE_FRAGMENT).cast();
+        let texture_input = SceGxmVertexAttribute {
+            streamIndex: 0,
+            offset: mem::offset_of!(Vertex, texture_place) as u16,
+            format: SCE_GXM_ATTRIBUTE_FORMAT_F32 as u8,
+            componentCount: 2,
+            regIndex: find_register(texture_vertex, c"aTexcoord")?,
+        };
 
         Ok(Self {
-            vertex_program: create_vertex_program(patcher, vertex_code)?,
+            color: Shader::new(patcher, color_vertex, color_fragment, color_input)?,
+            texture: Shader::new(patcher, texture_vertex, texture_fragment, texture_input)?,
+            texture_color: find_parameter(texture_fragment, c"uTintColor")?,
+        })
+    }
+}
+
+impl Shader {
+    /// `input` is what the vertex program reads of each [`Vertex`] besides the position.
+    fn new(
+        patcher: *mut SceGxmShaderPatcher,
+        vertex_code: *const SceGxmProgram,
+        fragment_code: *const SceGxmProgram,
+        input: SceGxmVertexAttribute,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            vertex_program: create_vertex_program(patcher, vertex_code, input)?,
             fragment_program: create_fragment_program(patcher, fragment_code, vertex_code)?,
             matrix: find_parameter(vertex_code, c"wvp")?,
         })
@@ -51,6 +98,7 @@ impl ColorShader {
 fn create_vertex_program(
     patcher: *mut SceGxmShaderPatcher,
     code: *const SceGxmProgram,
+    input: SceGxmVertexAttribute,
 ) -> anyhow::Result<*mut SceGxmVertexProgram> {
     let position = SceGxmVertexAttribute {
         streamIndex: 0,
@@ -59,15 +107,7 @@ fn create_vertex_program(
         componentCount: 3,
         regIndex: find_register(code, c"aPosition")?,
     };
-    let color = SceGxmVertexAttribute {
-        streamIndex: 0,
-        offset: mem::offset_of!(Vertex, color) as u16,
-        // A byte from 0 to 255 becomes a number from 0 to 1.
-        format: SCE_GXM_ATTRIBUTE_FORMAT_U8N as u8,
-        componentCount: 4,
-        regIndex: find_register(code, c"aColor")?,
-    };
-    let attributes = [position, color];
+    let attributes = [position, input];
     let stream = SceGxmVertexStream {
         stride: size_of::<Vertex>() as u16,
         indexSource: SCE_GXM_INDEX_SOURCE_INDEX_16BIT as u16,
