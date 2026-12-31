@@ -1,0 +1,13 @@
+[package]
+name = "gxm-demo"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[package.metadata.vita]
+title_id = "GXMD00001"
+title = "GXM Demo"
+
+[dependencies]
+anyhow = "1"
+vitakit-gxm = { path = "../../crates/vitakit-gxm" }

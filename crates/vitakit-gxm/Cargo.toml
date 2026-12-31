@@ -1,0 +1,14 @@
+[package]
+name = "vitakit-gxm"
+version = "0.1.0"
+edition = "2024"
+description = "Draws on the PlayStation Vita's screen with its GPU, through sceGxm"
+publish = false
+
+[dependencies]
+anyhow = "1"
+vitasdk-sys = { version = "0.3", features = [
+    "SceDisplay_stub",
+    "SceGxm_stub",
+    "SceSysmem_stub",
+] }
