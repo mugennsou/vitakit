@@ -13,6 +13,7 @@ struct View {
     /// The place in the parent and the size.
     frame: nsh_core::Bounds<nsh_core::Points>,
     background: nsh_core::Color,
+    corner_radii: nsh_core::CornerRadii,
     /// From back to front.
     children: Vec<nsh_core::NodeId>,
 }
@@ -39,8 +40,10 @@ impl Views {
                 before: None,
             } => self.insert(parent, child)?,
             nsh_core::MountItem::Frame { id, frame } => self.view(id)?.frame = frame,
-            nsh_core::MountItem::ViewStyle { id, style } if is_plain_background(&style) => {
-                self.view(id)?.background = style.background_color;
+            nsh_core::MountItem::ViewStyle { id, style } if is_supported(&style) => {
+                let view = self.view(id)?;
+                view.background = style.background_color;
+                view.corner_radii = style.radii();
             }
             nsh_core::MountItem::LayoutDirection { rtl: false } => {}
             // The language of the text. Text itself is not supported yet, see `text.rs`.
@@ -93,6 +96,8 @@ impl Views {
         let view = &self.views[&id];
         let x = parent_x + view.frame.origin.x.0;
         let y = parent_y + view.frame.origin.y.0;
+        // Makes radii smaller that are too large for the view, as in CSS.
+        let corner_radii = view.corner_radii.fit(view.frame.size).to_array();
 
         rectangles.push(vitakit_gxm::Rectangle {
             x,
@@ -100,6 +105,7 @@ impl Views {
             width: view.frame.size.width.0,
             height: view.frame.size.height.0,
             color: view.background.0.to_be_bytes(),
+            corner_radii: corner_radii.map(|radius| radius.0),
         });
 
         for child in &view.children {
@@ -108,12 +114,14 @@ impl Views {
     }
 }
 
-/// Whether a style has nothing but a background.
-fn is_plain_background(style: &nsh_core::ViewStyle) -> bool {
-    let plain_background = nsh_core::ViewStyle {
+/// Whether a style has nothing but a background and round corners.
+fn is_supported(style: &nsh_core::ViewStyle) -> bool {
+    let supported_part = nsh_core::ViewStyle {
         background_color: style.background_color,
+        border_radius: style.border_radius,
+        corner_radius: style.corner_radius,
         ..nsh_core::ViewStyle::default()
     };
 
-    *style == plain_background
+    *style == supported_part
 }
