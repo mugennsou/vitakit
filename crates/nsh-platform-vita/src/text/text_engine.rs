@@ -4,13 +4,13 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 use nsh_core::TextEngine;
 
-use crate::text::{TextBlock, fonts};
+use crate::text::{Family, Fonts, TextBlock};
 
 /// The usual distance between two lines, for a font size of 1.
 const LINE_HEIGHT: f32 = 1.2;
 
 pub struct VitaTextEngine {
-    pub fonts: Rc<RefCell<cosmic_text::FontSystem>>,
+    pub fonts: Rc<RefCell<Fonts>>,
 }
 
 /// A text whose glyphs are known. Its lines depend on the width, which changes.
@@ -41,14 +41,20 @@ impl TextEngine for VitaTextEngine {
             true => cosmic_text::Wrap::None,
             false => cosmic_text::Wrap::WordOrGlyph,
         });
-        buffer.set_text(
-            &text.text,
-            &find_font(&style),
+
+        let mut fonts = self.fonts.borrow_mut();
+        let runs = fonts
+            .split(&text.text, is_japanese(text))
+            .unwrap_or_else(|error| panic!("{error:#}"));
+        buffer.set_rich_text(
+            runs.iter()
+                .map(|run| (run.text, find_font(&style, run.family))),
+            &find_font(&style, Family::Latin),
             cosmic_text::Shaping::Advanced,
             find_alignment(text.align),
         );
-        buffer.shape_until_scroll(&mut self.fonts.borrow_mut(), false);
-        check_glyphs(&buffer);
+        buffer.shape_until_scroll(&mut fonts.system, false);
+        warn_about_missing_characters(&buffer);
 
         PreparedText {
             text: RefCell::new(buffer),
@@ -124,7 +130,7 @@ impl TextEngine for VitaTextEngine {
 impl VitaTextEngine {
     fn break_into_lines(&self, text: &mut cosmic_text::Buffer, width: Option<nsh_core::Points>) {
         text.set_size(width.map(|width| width.0), None);
-        text.shape_until_scroll(&mut self.fonts.borrow_mut(), false);
+        text.shape_until_scroll(&mut self.fonts.borrow_mut().system, false);
     }
 }
 
@@ -136,7 +142,6 @@ fn is_supported(text: &nsh_core::AttributedText, style: &nsh_core::ResolvedTextS
         align: text.align,
         no_wrap: text.no_wrap,
         paragraph_strut: text.paragraph_strut,
-        // The language makes no difference for the fonts that we have.
         locale: text.locale,
         ..nsh_core::AttributedText::default()
     };
@@ -151,6 +156,19 @@ fn is_supported(text: &nsh_core::AttributedText, style: &nsh_core::ResolvedTextS
     };
 
     *text == supported_text && *style == supported_style
+}
+
+/// Whether characters should have their Japanese forms. Only Japanese text has kana.
+fn is_japanese(text: &nsh_core::AttributedText) -> bool {
+    let has_japanese_locale = text
+        .locale
+        .is_some_and(|locale| locale.as_str().starts_with("ja"));
+    let has_kana = text
+        .text
+        .chars()
+        .any(|character| matches!(character, '\u{3041}'..='\u{30FA}' | '\u{FF66}'..='\u{FF9D}'));
+
+    has_japanese_locale || has_kana
 }
 
 fn find_metrics(
@@ -175,9 +193,14 @@ fn find_line_height(style: &nsh_core::ResolvedTextStyle) -> f32 {
     }
 }
 
-/// The font that is closest to the style. The Vita only has a regular and a bold one, each
-/// upright and italic.
-fn find_font(style: &nsh_core::ResolvedTextStyle) -> cosmic_text::Attrs<'static> {
+/// The font of the family that is closest to the style. The Latin family has a regular and a
+/// bold font, each upright and italic. The others only have a regular one.
+fn find_font(style: &nsh_core::ResolvedTextStyle, family: Family) -> cosmic_text::Attrs<'static> {
+    let regular_font = cosmic_text::Attrs::new().family(cosmic_text::Family::Name(family.name()));
+    if family != Family::Latin {
+        return regular_font;
+    }
+
     let weight = match style.font_weight {
         ..600 => cosmic_text::Weight::NORMAL,
         600.. => cosmic_text::Weight::BOLD,
@@ -187,10 +210,7 @@ fn find_font(style: &nsh_core::ResolvedTextStyle) -> cosmic_text::Attrs<'static>
         false => cosmic_text::Style::Normal,
     };
 
-    cosmic_text::Attrs::new()
-        .family(cosmic_text::Family::Name(fonts::LATIN_FAMILY))
-        .weight(weight)
-        .style(slant)
+    regular_font.weight(weight).style(slant)
 }
 
 fn find_alignment(align: nsh_core::TextAlign) -> Option<cosmic_text::Align> {
@@ -203,17 +223,15 @@ fn find_alignment(align: nsh_core::TextAlign) -> Option<cosmic_text::Align> {
     }
 }
 
-/// Ends the app if the fonts lack a character, instead of showing an empty box for it.
-fn check_glyphs(text: &cosmic_text::Buffer) {
+/// Fonts show an empty box for characters that they lack.
+fn warn_about_missing_characters(text: &cosmic_text::Buffer) {
     for line in text.layout_runs() {
         for glyph in line.glyphs {
             // Fonts keep the empty box under this number.
-            let is_missing = glyph.glyph_id == 0;
-            assert!(
-                !is_missing,
-                "nsh-platform-vita cannot show {:?} yet",
-                &line.text[glyph.start..glyph.end]
-            );
+            if glyph.glyph_id == 0 {
+                let character = &line.text[glyph.start..glyph.end];
+                eprintln!("The fonts of the Vita do not have the character {character:?}");
+            }
         }
     }
 }

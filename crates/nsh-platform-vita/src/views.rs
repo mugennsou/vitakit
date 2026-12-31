@@ -63,14 +63,13 @@ impl Views {
                 content,
                 ..
             } => {
-                self.glyph_pictures.add_missing(text_block(&layout)?)?;
                 self.view(id)?.text = Some(Text {
                     layout,
                     start: content.origin,
                 });
             }
             nsh_core::MountItem::LayoutDirection { rtl: false } => {}
-            // The language of the text. It makes no difference for the fonts that we have.
+            // The language of the app. Each text also comes with its own.
             nsh_core::MountItem::Command {
                 command: nsh_core::Command::TextLocale(_),
                 ..
@@ -82,7 +81,14 @@ impl Views {
     }
 
     /// What to draw, from back to front.
-    pub fn shapes(&self) -> anyhow::Result<Vec<vitakit_gxm::Shape<'_>>> {
+    pub fn shapes(&mut self) -> anyhow::Result<Vec<vitakit_gxm::Shape<'_>>> {
+        self.glyph_pictures.start_screen();
+        for view in self.views.values() {
+            if let Some(text) = &view.text {
+                self.glyph_pictures.prepare(text_block(&text.layout)?)?;
+            }
+        }
+
         let mut shapes = Vec::new();
         self.add_shapes(nsh_core::ROOT_ID, 0.0, 0.0, &mut shapes)?;
 

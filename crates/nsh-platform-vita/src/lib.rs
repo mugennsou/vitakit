@@ -15,7 +15,7 @@ use nsh_engine::logging;
 
 use crate::{
     changes::ChangeSender,
-    text::{GlyphPictures, VitaTextEngine},
+    text::{Fonts, GlyphPictures, VitaTextEngine},
     views::Views,
 };
 
@@ -30,7 +30,7 @@ pub fn run_app(root: element::Root) -> anyhow::Result<()> {
     print_warnings();
 
     let mut gpu = vitakit_gxm::Gpu::start()?;
-    let fonts = Rc::new(RefCell::new(text::read_fonts()?));
+    let fonts = Rc::new(RefCell::new(Fonts::new()));
 
     let (sender, changes) = mpsc::channel();
     let text_engine = VitaTextEngine {
@@ -40,7 +40,7 @@ pub fn run_app(root: element::Root) -> anyhow::Result<()> {
         nsh_engine::LocalEngine::start(engine_config(root), text_engine, ChangeSender(sender))
             .context("NSH could not start the app")?;
 
-    let mut views = Views::new(GlyphPictures::new(fonts)?);
+    let mut views = Views::new(GlyphPictures::new(fonts));
     loop {
         // Runs the code of the app that is due, which may send changes.
         engine.pump();
