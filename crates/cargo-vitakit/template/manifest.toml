@@ -10,4 +10,6 @@ title = "{name}"
 
 [dependencies]
 embedded-graphics = "0.8"
+log = "0.4"
+vitakit-log = { git = "ssh://git@github.com/mugennsou/vitakit.git" }
 vitasdk-sys = { version = "0.3", features = ["SceDisplay_stub", "SceSysmem_stub"] }

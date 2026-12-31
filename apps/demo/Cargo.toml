@@ -10,4 +10,6 @@ title = "Demo"
 
 [dependencies]
 embedded-graphics = "0.8"
+log = "0.4"
+vitakit-log = { path = "../../crates/vitakit-log" }
 vitasdk-sys = { version = "0.3", features = ["SceDisplay_stub", "SceSysmem_stub"] }

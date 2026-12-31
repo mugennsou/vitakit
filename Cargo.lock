@@ -527,6 +527,8 @@ name = "demo"
 version = "0.1.0"
 dependencies = [
  "embedded-graphics",
+ "log",
+ "vitakit-log",
  "vitasdk-sys",
 ]
 

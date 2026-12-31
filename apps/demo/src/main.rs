@@ -9,6 +9,9 @@ const SCREEN_WIDTH: usize = 960;
 const SCREEN_HEIGHT: usize = 544;
 
 fn main() {
+    vitakit_log::start();
+    log::info!("hello log");
+
     let mut screen = Screen::open();
 
     let white_text = mono_font::MonoTextStyle::new(&ascii::FONT_10X20, pixelcolor::Rgb888::WHITE);
