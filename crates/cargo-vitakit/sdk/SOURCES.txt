@@ -1,0 +1,11 @@
+Prebuilt files from the VitaSDK snapshot 20261220 (hard float), without debug information.
+
+libc.a, libm.a, crt0.o
+    https://github.com/vitasdk/newlib at ae1fd16, see licenses/newlib
+libpthread.a
+    https://github.com/vitasdk/pthread-embedded at 808fe17, LGPL 2.1, see licenses/pthread-embedded
+libSce*_stub.a
+    https://github.com/vitasdk/vita-headers at c00157c, MIT, see licenses/vita-headers
+    Only the numbers of system functions, no Sony code. Kernel stubs are left out.
+libgcc.a, crti.o, crtbegin.o, crtend.o, crtn.o
+    GCC 15.2.0, GPL 3 with the GCC Runtime Library Exception

@@ -1,0 +1,2 @@
+[alias]
+vitakit = "run --quiet --package cargo-vitakit -- vitakit"
