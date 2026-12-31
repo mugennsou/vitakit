@@ -60,7 +60,7 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
     let mut views = Views::new(GlyphPictures::new(fonts));
     let mut pad = Pad::new()?;
     let mut touch_screen = TouchScreen::new()?;
-    let mut focus = Focus::new(engine.control());
+    let mut focus = Focus::new(engine.control(), pad.confirm_button);
     loop {
         // Runs the code of the app that is due, which may send changes.
         engine.pump();

@@ -19,6 +19,8 @@ const CENTER_FACTOR: f32 = 0.01;
 pub struct Focus {
     /// Tells NSH what the user does.
     nsh: nsh_engine::EngineControl,
+    /// The button that presses the view with the focus.
+    confirm_button: PadButton,
     /// The view with the focus. None if the app has no view that can be pressed.
     view: Option<nsh_core::NodeId>,
     /// What holds the view down at the moment.
@@ -33,12 +35,13 @@ enum PressedWith {
 }
 
 impl Focus {
-    pub fn new(nsh: nsh_engine::EngineControl) -> Self {
+    pub fn new(nsh: nsh_engine::EngineControl, confirm_button: PadButton) -> Self {
         // NSH shows the focus to users who press buttons, and not to those who use a finger.
         nsh.set_input_modality(platform::InputModality::Keyboard);
 
         Self {
             nsh,
+            confirm_button,
             view: None,
             pressed_with: None,
         }
@@ -57,7 +60,9 @@ impl Focus {
         for event in pad_events {
             match event {
                 PadEvent::Pressed(button) => self.press_button(*button, &places),
-                PadEvent::Released(PadButton::Confirm) => self.release(PressedWith::ConfirmButton),
+                PadEvent::Released(button) if *button == self.confirm_button => {
+                    self.release(PressedWith::ConfirmButton);
+                }
                 PadEvent::Released(_) => {}
             }
         }
@@ -92,7 +97,8 @@ impl Focus {
             PadButton::Down => self.move_to(0.0, 1.0, places),
             PadButton::Left => self.move_to(-1.0, 0.0, places),
             PadButton::Right => self.move_to(1.0, 0.0, places),
-            PadButton::Confirm => self.press(PressedWith::ConfirmButton),
+            _ if button == self.confirm_button => self.press(PressedWith::ConfirmButton),
+            _ => {}
         }
     }
 

@@ -995,15 +995,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "input-demo"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "vitakit-gxm",
- "vitakit-input",
-]
-
-[[package]]
 name = "io-extras"
 version = "0.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

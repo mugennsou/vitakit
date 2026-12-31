@@ -11,8 +11,16 @@ pub enum PadButton {
     Down,
     Left,
     Right,
-    /// Circle or cross. The user chooses in the settings of the Vita, or the region does.
-    Confirm,
+    Triangle,
+    Circle,
+    Cross,
+    Square,
+    /// The left shoulder button.
+    L,
+    /// The right shoulder button.
+    R,
+    Start,
+    Select,
 }
 
 /// What the user did with a button.
@@ -22,9 +30,25 @@ pub enum PadEvent {
     Released(PadButton),
 }
 
+/// The bit of each button in [`SceCtrlData::buttons`].
+const BITS: [(SceCtrlButtons, PadButton); 12] = [
+    (SCE_CTRL_UP, PadButton::Up),
+    (SCE_CTRL_DOWN, PadButton::Down),
+    (SCE_CTRL_LEFT, PadButton::Left),
+    (SCE_CTRL_RIGHT, PadButton::Right),
+    (SCE_CTRL_TRIANGLE, PadButton::Triangle),
+    (SCE_CTRL_CIRCLE, PadButton::Circle),
+    (SCE_CTRL_CROSS, PadButton::Cross),
+    (SCE_CTRL_SQUARE, PadButton::Square),
+    (SCE_CTRL_LTRIGGER, PadButton::L),
+    (SCE_CTRL_RTRIGGER, PadButton::R),
+    (SCE_CTRL_START, PadButton::Start),
+    (SCE_CTRL_SELECT, PadButton::Select),
+];
+
 pub struct Pad {
-    /// The bit of each button in [`SceCtrlData::buttons`].
-    bits: [(SceCtrlButtons, PadButton); 5],
+    /// Circle or cross. The user chooses in the settings of the Vita, or the region does.
+    pub confirm_button: PadButton,
     /// The bits of the buttons that were held when we looked last.
     held: SceCtrlButtons,
 }
@@ -33,13 +57,7 @@ impl Pad {
     /// Asks the system once which button confirms, so an app only needs one.
     pub fn new() -> anyhow::Result<Self> {
         Ok(Self {
-            bits: [
-                (SCE_CTRL_UP, PadButton::Up),
-                (SCE_CTRL_DOWN, PadButton::Down),
-                (SCE_CTRL_LEFT, PadButton::Left),
-                (SCE_CTRL_RIGHT, PadButton::Right),
-                (find_confirm_button()?, PadButton::Confirm),
-            ],
+            confirm_button: find_confirm_button()?,
             // The button that started the app can still be held. It must not press anything.
             held: read_held_buttons()?,
         })
@@ -50,7 +68,7 @@ impl Pad {
         let held_before = mem::replace(&mut self.held, read_held_buttons()?);
 
         let mut events = Vec::new();
-        for (bit, button) in self.bits {
+        for (bit, button) in BITS {
             let was_held = held_before & bit != 0;
             let is_held = self.held & bit != 0;
             match (was_held, is_held) {
@@ -76,7 +94,7 @@ fn read_held_buttons() -> anyhow::Result<SceCtrlButtons> {
 }
 
 /// Asks the system which button confirms.
-fn find_confirm_button() -> anyhow::Result<SceCtrlButtons> {
+fn find_confirm_button() -> anyhow::Result<PadButton> {
     let mut init: SceAppUtilInitParam = unsafe { mem::zeroed() };
     let mut boot: SceAppUtilBootParam = unsafe { mem::zeroed() };
     let result = unsafe { sceAppUtilInit(&mut init, &mut boot) };
@@ -92,8 +110,8 @@ fn find_confirm_button() -> anyhow::Result<SceCtrlButtons> {
 
     let setting = u32::try_from(setting).context("the setting is negative")?;
     match setting {
-        SCE_SYSTEM_PARAM_ENTER_BUTTON_CIRCLE => Ok(SCE_CTRL_CIRCLE),
-        SCE_SYSTEM_PARAM_ENTER_BUTTON_CROSS => Ok(SCE_CTRL_CROSS),
+        SCE_SYSTEM_PARAM_ENTER_BUTTON_CIRCLE => Ok(PadButton::Circle),
+        SCE_SYSTEM_PARAM_ENTER_BUTTON_CROSS => Ok(PadButton::Cross),
         _ => anyhow::bail!("the system has an unknown confirm button: {setting}"),
     }
 }
