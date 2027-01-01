@@ -112,7 +112,8 @@ fn create_target() -> anyhow::Result<*mut SceGxmRenderTarget> {
     Ok(target)
 }
 
-/// The GPU wants a place for the depth of each pixel, although nothing here uses the depth.
+/// A place for the depth of each pixel. At the start of a picture, the GPU sets all of them to the
+/// farthest depth by itself.
 fn create_depth_surface() -> anyhow::Result<SceGxmDepthStencilSurface> {
     let width = SCREEN_WIDTH.next_multiple_of(TILE_SIZE);
     let height = SCREEN_HEIGHT.next_multiple_of(TILE_SIZE);

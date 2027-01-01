@@ -6,7 +6,7 @@
 use std::{array, ptr};
 
 use crate::{
-    Area, Border, Image, Rectangle, Shadow, Texture,
+    Area, Border, Image, Matrix, PlacedModel, Rectangle, Scene, Shadow, Texture,
     gpu_memory::{GpuMemory, MemoryKind},
 };
 
@@ -20,17 +20,18 @@ const MAX_VERTICES_PER_BATCH: usize = 65536;
 /// How many corners one picture can have. They take 6 MB, and each frame has its own.
 const MAX_VERTICES: usize = 4 * MAX_VERTICES_PER_BATCH;
 
-/// The shaders want a depth, from 0 to 1. Nothing depends on it.
+/// The shaders want a depth, from 0 to 1. Only scenes make use of it.
 const DEPTH: f32 = 0.5;
 
 /// Something that can be drawn.
-#[derive(Clone, Copy)]
 pub enum Shape<'a> {
     Rectangle(Rectangle),
     Border(Border),
     Shadow(Shadow),
     Image(Image<'a>),
-    /// Draws nothing. The shapes after it are only shown in this area, until the next one.
+    Scene(Scene<'a>),
+    /// Draws nothing. The shapes after it, except scenes, are only shown in this area, until the
+    /// next one.
     Clip(Area),
 }
 
@@ -38,6 +39,7 @@ pub enum Shape<'a> {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Vertex {
+    /// On the screen or, for a model, anywhere in its own space.
     pub position: [f32; 3],
     /// For the color shader.
     pub color: [u8; 4],
@@ -74,10 +76,20 @@ impl Vertex {
 /// The shapes of one picture, as the GPU can draw them.
 pub struct Triangles<'a> {
     pub vertices: Vec<Vertex>,
-    /// They cover all vertices, from back to front.
-    pub batches: Vec<Batch<'a>>,
+    /// From back to front.
+    pub layers: Vec<Layer<'a>>,
     /// Whether all shapes are in it. If they have too many corners, those in front are left out.
     pub is_complete: bool,
+}
+
+/// What the GPU draws in one go.
+pub enum Layer<'a> {
+    /// Shapes on the screen.
+    Shapes(Batch<'a>),
+    /// A model of a scene.
+    Model(&'a PlacedModel<'a>),
+    /// The lights of a scene.
+    Lights(Batch<'a>, Matrix),
 }
 
 /// Neighboring pieces that are painted in the same way. The GPU draws them in one go, which is
@@ -108,7 +120,7 @@ pub enum Paint<'a> {
 impl<'a> Triangles<'a> {
     /// Puts the shapes in front of a black background. Without it, the previous picture in the
     /// same memory would shine through.
-    pub fn new(shapes: &[Shape<'a>]) -> Self {
+    pub fn new(shapes: &'a [Shape<'a>]) -> Self {
         let background = Rectangle {
             x: Area::SCREEN.x,
             y: Area::SCREEN.y,
@@ -120,7 +132,7 @@ impl<'a> Triangles<'a> {
 
         let mut triangles = Self {
             vertices: Vec::new(),
-            batches: Vec::new(),
+            layers: Vec::new(),
             is_complete: true,
         };
         triangles.add(Paint::VertexColors, &background.create_vertices());
@@ -135,6 +147,10 @@ impl<'a> Triangles<'a> {
                     Paint::Texture(image.texture, image.color),
                     image.create_vertices(),
                 ),
+                Shape::Scene(scene) => {
+                    triangles.add_scene(scene);
+                    continue;
+                }
                 Shape::Clip(new_area) => {
                     area = *new_area;
                     continue;
@@ -162,18 +178,38 @@ impl<'a> Triangles<'a> {
         let first_vertex = self.vertices.len();
         self.vertices.extend(vertices);
 
-        match self.batches.last_mut() {
-            Some(batch)
+        match self.layers.last_mut() {
+            Some(Layer::Shapes(batch))
                 if batch.paint.is_same(paint)
                     && batch.vertex_count + vertices.len() <= MAX_VERTICES_PER_BATCH =>
             {
                 batch.vertex_count += vertices.len();
             }
-            _ => self.batches.push(Batch {
+            _ => self.layers.push(Layer::Shapes(Batch {
                 paint,
                 first_vertex,
                 vertex_count: vertices.len(),
-            }),
+            })),
+        }
+    }
+
+    /// Adds the models first, as the lights are only hidden by what was drawn before them.
+    fn add_scene(&mut self, scene: &'a Scene<'a>) {
+        self.layers.extend(scene.models.iter().map(Layer::Model));
+
+        for lights in scene.lights.chunks(MAX_VERTICES_PER_BATCH) {
+            if self.vertices.len() + lights.len() > MAX_VERTICES {
+                self.is_complete = false;
+                break;
+            }
+
+            let batch = Batch {
+                paint: Paint::VertexColors,
+                first_vertex: self.vertices.len(),
+                vertex_count: lights.len(),
+            };
+            self.vertices.extend(lights);
+            self.layers.push(Layer::Lights(batch, scene.lights_matrix));
         }
     }
 }

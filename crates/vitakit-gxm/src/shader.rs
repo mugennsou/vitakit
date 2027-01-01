@@ -7,7 +7,7 @@ use std::{ffi, mem, ptr};
 
 use vitasdk_sys::*;
 
-use crate::{SCREEN_HEIGHT, SCREEN_WIDTH, setup, triangles::Vertex};
+use crate::{Matrix, SCREEN_HEIGHT, SCREEN_WIDTH, setup, triangles::Vertex};
 
 static COLOR_VERTEX: Aligned<[u8; 344]> = Aligned(*include_bytes!("../shaders/color_v.gxp"));
 static COLOR_FRAGMENT: Aligned<[u8; 216]> = Aligned(*include_bytes!("../shaders/color_f.gxp"));
@@ -23,7 +23,7 @@ struct Aligned<Code>(Code);
 /// The vertex program multiplies positions in pixels with this matrix, which is written column
 /// by column.
 #[rustfmt::skip]
-pub const PIXELS_TO_GPU: [f32; 16] = [
+pub const PIXELS_TO_GPU: Matrix = [
     2.0 / SCREEN_WIDTH as f32, 0.0, 0.0, 0.0,
     0.0, -2.0 / SCREEN_HEIGHT as f32, 0.0, 0.0,
     0.0, 0.0, 1.0, 0.0,
@@ -42,7 +42,7 @@ pub struct Shaders {
 pub struct Shader {
     pub vertex_program: *mut SceGxmVertexProgram,
     pub fragment_program: *mut SceGxmFragmentProgram,
-    /// Where the vertex program expects [`PIXELS_TO_GPU`].
+    /// Where the vertex program expects the matrix, such as [`PIXELS_TO_GPU`].
     pub matrix: *const SceGxmProgramParameter,
 }
 

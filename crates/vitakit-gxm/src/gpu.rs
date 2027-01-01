@@ -1,10 +1,20 @@
 //! Starts the GPU and draws pictures.
 
+use std::time;
+
 use vitasdk_sys::*;
 
 use crate::{
-    Shape, Texture, context::Context, frame::Frame, gpu_memory::GpuMemory, setup,
-    setup::RenderTarget, shader::Shaders, triangles, triangles::Paint, triangles::Triangles,
+    Model, Shape, Texture,
+    context::{Context, Depth},
+    frame::Frame,
+    gpu_memory::GpuMemory,
+    setup,
+    setup::RenderTarget,
+    shader,
+    shader::Shaders,
+    triangles,
+    triangles::{Layer, Triangles},
 };
 
 /// One frame is on the screen, one waits for its turn and one is drawn.
@@ -21,6 +31,14 @@ pub struct Gpu {
     next_frame: usize,
     /// Whether the last picture had all shapes.
     was_complete: bool,
+}
+
+/// How long it took to draw a picture.
+pub struct DrawingTimes {
+    /// Until the shapes were triangles, and the GPU knew what to do.
+    pub preparation: time::Duration,
+    /// Until the GPU was done after that.
+    pub gpu: time::Duration,
 }
 
 impl Gpu {
@@ -65,6 +83,25 @@ impl Gpu {
         self.show_next_frame()
     }
 
+    /// The same as [`Self::show`], and measures it. This takes longer, as it waits for the GPU.
+    pub fn show_and_measure(&mut self, shapes: &[Shape]) -> anyhow::Result<DrawingTimes> {
+        // Now all earlier pictures were on the screen, so nothing has to wait for them.
+        crate::check("sceGxmDisplayQueueFinish", unsafe {
+            sceGxmDisplayQueueFinish()
+        })?;
+
+        let start = time::Instant::now();
+        self.draw(shapes)?;
+        let preparation = start.elapsed();
+
+        self.wait_until_drawn()?;
+        let gpu = start.elapsed() - preparation;
+
+        self.show_next_frame()?;
+
+        Ok(DrawingTimes { preparation, gpu })
+    }
+
     /// Draws the shapes on the next frame.
     fn draw(&mut self, shapes: &[Shape]) -> anyhow::Result<()> {
         let triangles = Triangles::new(shapes);
@@ -80,19 +117,29 @@ impl Gpu {
         frame.write_vertices(&triangles.vertices)?;
 
         self.context.begin_scene(&self.render_target, frame)?;
-        for batch in &triangles.batches {
-            match batch.paint {
-                Paint::VertexColors => self.context.use_vertex_colors(&self.shaders)?,
-                Paint::Texture(texture, color) => {
-                    self.context.use_texture(&self.shaders, texture, color)?;
-                }
+        for layer in &triangles.layers {
+            let (depth, paint, matrix) = match layer {
+                Layer::Shapes(batch) => (Depth::Ignore, batch.paint, &shader::PIXELS_TO_GPU),
+                Layer::Model(placed) => (Depth::CompareAndKeep, placed.paint, &placed.matrix),
+                Layer::Lights(batch, matrix) => (Depth::Compare, batch.paint, matrix),
+            };
+            self.context.use_depth(depth);
+            self.context.use_paint(&self.shaders, paint, matrix)?;
+
+            match layer {
+                Layer::Shapes(batch) | Layer::Lights(batch, _) => self.context.draw(
+                    &frame.vertices,
+                    batch.first_vertex,
+                    &self.indices,
+                    batch.index_count(),
+                )?,
+                Layer::Model(placed) => self.context.draw(
+                    &placed.model.vertices,
+                    0,
+                    &placed.model.indices,
+                    placed.model.index_count,
+                )?,
             }
-            self.context.draw(
-                &frame.vertices,
-                batch.first_vertex,
-                &self.indices,
-                batch.index_count(),
-            )?;
         }
 
         self.context.end_scene(frame)
@@ -121,6 +168,13 @@ impl Gpu {
         self.wait_until_drawn()?;
 
         texture.free()
+    }
+
+    /// Gives back the memory of a model that is not needed anymore.
+    pub fn free_model(&self, model: Model) -> anyhow::Result<()> {
+        self.wait_until_drawn()?;
+
+        model.free()
     }
 
     /// Waits until the GPU has drawn all pictures, so that textures can be written.

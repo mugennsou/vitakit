@@ -5,9 +5,19 @@ use std::ptr;
 use vitasdk_sys::*;
 
 use crate::{
-    Texture, frame::Frame, gpu_memory::GpuMemory, setup, setup::RenderTarget, shader,
+    Matrix, Paint, Texture, frame::Frame, gpu_memory::GpuMemory, setup, setup::RenderTarget,
     shader::Shader, shader::Shaders, triangles::Vertex,
 };
+
+/// What to do with the depth of each pixel, which is how far away it is.
+pub enum Depth {
+    /// Whatever is drawn later is in front.
+    Ignore,
+    /// Leaves out pixels behind those that were kept.
+    Compare,
+    /// Compares, and keeps the depth of the pixels that are drawn.
+    CompareAndKeep,
+}
 
 pub struct Context {
     context: *mut SceGxmContext,
@@ -35,29 +45,46 @@ impl Context {
             )
         })?;
 
-        // Whatever is drawn later is in front, so the depth is neither compared nor kept.
-        unsafe {
-            sceGxmSetFrontDepthFunc(self.context, SCE_GXM_DEPTH_FUNC_ALWAYS);
-            sceGxmSetFrontDepthWriteEnable(self.context, SCE_GXM_DEPTH_WRITE_DISABLED);
-        }
-
         Ok(())
     }
 
-    /// Fills what is drawn from here on with the colors of the vertices.
-    pub fn use_vertex_colors(&self, shaders: &Shaders) -> anyhow::Result<()> {
-        self.use_shader(&shaders.color)
+    /// For what is drawn from here on. In a new scene, all pixels are as far away as possible.
+    pub fn use_depth(&self, depth: Depth) {
+        let (comparison, writing) = match depth {
+            Depth::Ignore => (SCE_GXM_DEPTH_FUNC_ALWAYS, SCE_GXM_DEPTH_WRITE_DISABLED),
+            Depth::Compare => (SCE_GXM_DEPTH_FUNC_LESS_EQUAL, SCE_GXM_DEPTH_WRITE_DISABLED),
+            Depth::CompareAndKeep => (SCE_GXM_DEPTH_FUNC_LESS_EQUAL, SCE_GXM_DEPTH_WRITE_ENABLED),
+        };
+
+        unsafe {
+            sceGxmSetFrontDepthFunc(self.context, comparison);
+            sceGxmSetFrontDepthWriteEnable(self.context, writing);
+        }
     }
 
-    /// Fills what is drawn from here on with a texture, in a color.
-    pub fn use_texture(
+    /// Fills what is drawn from here on with this paint. `matrix` turns the positions of its
+    /// corners into places on the screen.
+    pub fn use_paint(
+        &self,
+        shaders: &Shaders,
+        paint: Paint,
+        matrix: &Matrix,
+    ) -> anyhow::Result<()> {
+        match paint {
+            Paint::VertexColors => self.use_shader(&shaders.color, matrix),
+            Paint::Texture(texture, color) => {
+                self.use_shader(&shaders.texture, matrix)?;
+                self.use_texture(shaders, texture, color)
+            }
+        }
+    }
+
+    fn use_texture(
         &self,
         shaders: &Shaders,
         texture: &Texture,
         color: [u8; 4],
     ) -> anyhow::Result<()> {
-        self.use_shader(&shaders.texture)?;
-
         // The color is the only setting of the fragment program, which counts from 0 to 1.
         let color = color.map(|part| f32::from(part) / 255.0);
         let mut settings = ptr::null_mut();
@@ -79,7 +106,7 @@ impl Context {
         })
     }
 
-    fn use_shader(&self, shader: &Shader) -> anyhow::Result<()> {
+    fn use_shader(&self, shader: &Shader, matrix: &Matrix) -> anyhow::Result<()> {
         unsafe {
             sceGxmSetVertexProgram(self.context, shader.vertex_program);
             sceGxmSetFragmentProgram(self.context, shader.fragment_program);
@@ -97,8 +124,8 @@ impl Context {
                 settings,
                 shader.matrix,
                 0,
-                shader::PIXELS_TO_GPU.len() as u32,
-                shader::PIXELS_TO_GPU.as_ptr(),
+                matrix.len() as u32,
+                matrix.as_ptr(),
             )
         })
     }
