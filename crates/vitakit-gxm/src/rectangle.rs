@@ -40,6 +40,9 @@ pub struct Shadow {
     pub blur: f32,
 }
 
+/// How far the lines that make a round corner can be away from the real arc, in pixels.
+const CORNER_TOLERANCE: f32 = 0.0625;
+
 /// How many rings make the soft edge of a shadow.
 const SHADOW_RINGS: u32 = 8;
 
@@ -69,7 +72,7 @@ impl Rectangle {
             return self.create_sharp_vertices().to_vec();
         }
 
-        let edge = self.find_edge();
+        let edge = self.find_edge(CORNER_TOLERANCE);
         let outside = RingSide::new(0.5, self.color, 0.0);
         let inside = RingSide::new(-0.5, self.color, 1.0);
 
@@ -86,7 +89,10 @@ impl Rectangle {
             return self.create_sharp_vertices().to_vec();
         }
 
-        fill(&self.find_edge(), RingSide::new(0.0, self.color, 1.0))
+        fill(
+            &self.find_edge(CORNER_TOLERANCE),
+            RingSide::new(0.0, self.color, 1.0),
+        )
     }
 
     fn create_sharp_vertices(&self) -> [Vertex; 4] {
@@ -103,7 +109,7 @@ impl Rectangle {
     }
 
     /// Follows the edge clockwise, from the lower end of the top left corner.
-    fn find_edge(&self) -> Vec<EdgePoint> {
+    fn find_edge(&self, tolerance: f32) -> Vec<EdgePoint> {
         let left = self.x;
         let top = self.y;
         let right = left + self.width;
@@ -112,10 +118,34 @@ impl Rectangle {
 
         // The angles are in quarters of a turn, clockwise from the direction to the right.
         let mut edge = Vec::new();
-        edge.extend(find_corner([left, top], [-1.0, -1.0], top_left, 2.0));
-        edge.extend(find_corner([right, top], [1.0, -1.0], top_right, 3.0));
-        edge.extend(find_corner([right, bottom], [1.0, 1.0], bottom_right, 0.0));
-        edge.extend(find_corner([left, bottom], [-1.0, 1.0], bottom_left, 1.0));
+        edge.extend(find_corner(
+            [left, top],
+            [-1.0, -1.0],
+            top_left,
+            2.0,
+            tolerance,
+        ));
+        edge.extend(find_corner(
+            [right, top],
+            [1.0, -1.0],
+            top_right,
+            3.0,
+            tolerance,
+        ));
+        edge.extend(find_corner(
+            [right, bottom],
+            [1.0, 1.0],
+            bottom_right,
+            0.0,
+            tolerance,
+        ));
+        edge.extend(find_corner(
+            [left, bottom],
+            [-1.0, 1.0],
+            bottom_left,
+            1.0,
+            tolerance,
+        ));
 
         edge
     }
@@ -124,15 +154,17 @@ impl Rectangle {
 impl Border {
     /// Lists the corners of the pieces, four for each.
     pub fn create_vertices(&self) -> Vec<Vertex> {
-        let edge = self.rectangle.find_edge();
+        let edge = self.rectangle.find_edge(CORNER_TOLERANCE);
         let color = self.rectangle.color;
+        let max_thickness = self.rectangle.width.min(self.rectangle.height) / 2.0;
+        let thickness = self.thickness.min(max_thickness);
 
         // The line itself, between two bands that fade out.
         let sides = [
             RingSide::new(0.5, color, 0.0),
             RingSide::new(-0.5, color, 1.0),
-            RingSide::new(-self.thickness + 0.5, color, 1.0),
-            RingSide::new(-self.thickness - 0.5, color, 0.0),
+            RingSide::new(-thickness + 0.5, color, 1.0),
+            RingSide::new(-thickness - 0.5, color, 0.0),
         ];
 
         draw_rings(&edge, &sides)
@@ -152,11 +184,12 @@ impl Shadow {
             .rectangle
             .corner_radii
             .map(|radius| radius.max(self.blur).min(max_reach));
-        let edge = Rectangle {
+        let soft_rectangle = Rectangle {
             corner_radii,
             ..self.rectangle
-        }
-        .find_edge();
+        };
+        // The more the shadow is blurred, the fewer lines are needed for its corners.
+        let edge = soft_rectangle.find_edge(CORNER_TOLERANCE.max(self.blur / 64.0));
 
         // From the outside to the inside. In the middle of a small rectangle, the shadow never gets
         // to its full strength.
@@ -252,6 +285,7 @@ fn find_corner(
     corner_direction: [f32; 2],
     radius: f32,
     first_quarter: f32,
+    tolerance: f32,
 ) -> Vec<EdgePoint> {
     if radius <= 0.0 {
         return vec![EdgePoint {
@@ -263,8 +297,7 @@ fn find_corner(
     }
 
     let center = move_point(corner, corner_direction, -radius);
-    // With this many lines, they are less than a tenth of a pixel away from the arc.
-    let line_count = (radius.sqrt() * 2.0).ceil().max(3.0) as usize;
+    let line_count = ((radius / tolerance).sqrt() / 2.0).ceil().max(3.0) as usize;
 
     (0..=line_count)
         .map(|index| {
