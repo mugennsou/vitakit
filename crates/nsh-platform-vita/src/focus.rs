@@ -150,21 +150,35 @@ impl Focus {
         self.show_state();
     }
 
-    /// Has to be called with the events of the buttons before they do anything. Shows the focus
-    /// again if the user pressed one. The first press of an arrow button or the confirm button only
-    /// does that, so that the user sees where the focus is. This takes out its event. Returns
-    /// whether the focus was hidden until now.
-    pub fn show_again(&mut self, pad_events: &mut Vec<PadEvent>, views: &Views) -> bool {
+    /// Has to be called with the events of the buttons before they do anything. If the user pressed
+    /// one but did not see the focus, this shows it again, or brings it to where the user has
+    /// scrolled. The first press of an arrow button or the confirm button only does that, so this
+    /// takes out its event. Returns whether the user did not see the focus until now.
+    pub fn show_again(
+        &mut self,
+        pad_events: &mut Vec<PadEvent>,
+        views: &Views,
+        scrolling: &Scrolling,
+    ) -> bool {
         let is_pressed = pad_events
             .iter()
             .any(|event| !matches!(event, PadEvent::Released(_)));
-        if !self.is_hidden || !is_pressed || self.is_holding_view() {
+        // While the content glides, the focus may not be visible yet.
+        if !is_pressed || self.is_holding_view() || scrolling.is_gliding() {
+            return false;
+        }
+
+        let places = find_focusable(&views.pressable_places());
+        let visible_view = self.find_view_near_user(&places);
+        if !self.is_hidden && visible_view.is_none() {
             return false;
         }
 
         self.is_hidden = false;
         self.show_state();
-        self.come_to_user(&find_focusable(&views.pressable_places()));
+        if visible_view.is_some() {
+            self.set_view(visible_view);
+        }
 
         let confirm_button = self.confirm_button;
         pad_events.retain(|event| match event {
@@ -184,15 +198,16 @@ impl Focus {
         }
     }
 
-    /// Moves the focus to where the user is now, if the user has scrolled away from it.
-    fn come_to_user(&mut self, places: &[Place]) {
-        let focused_place = places.iter().find(|place| Some(place.id) == self.view);
-        if let Some(focused_place) = focused_place
-            && !focused_place.is_mostly_visible()
-            && let Some(place) = find_visible(focused_place, places)
-        {
-            self.set_view(Some(place.id));
+    /// A view for the focus where the user is now, if the user has scrolled away from it.
+    fn find_view_near_user(&self, places: &[Place]) -> Option<nsh_core::NodeId> {
+        let focused_place = places.iter().find(|place| Some(place.id) == self.view)?;
+        if focused_place.is_mostly_visible() {
+            return None;
         }
+
+        find_visible(focused_place, places)
+            .filter(|place| place.is_mostly_visible())
+            .map(|place| place.id)
     }
 
     /// Whether a button or a finger is on a view at the moment.

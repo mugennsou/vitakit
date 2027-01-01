@@ -71,6 +71,34 @@ impl Views {
         listening_views
     }
 
+    /// The views on the screen that show content which can be longer than them. Leaves out those
+    /// inside another one.
+    pub fn scroll_places(&self) -> Vec<Place> {
+        let mut places = self.front_places();
+        places.retain(|place| {
+            place.is_visible()
+                && self.views[&place.id].scroll.is_some()
+                && !self.is_inside_scroll(place.id)
+        });
+
+        places
+    }
+
+    /// A dialog is in front of everything, so what is around it does not count.
+    fn is_inside_scroll(&self, id: nsh_core::NodeId) -> bool {
+        let mut view = &self.views[&id];
+        while view.kind != nsh_core::ViewKind::Modal
+            && let Some(parent) = view.parent
+        {
+            view = &self.views[&parent];
+            if view.scroll.is_some() {
+                return true;
+            }
+        }
+
+        false
+    }
+
     /// The places that the user can reach: those in the dialog in front, or all if there is none.
     pub(super) fn front_places(&self) -> Vec<Place> {
         let mut places = self.places();

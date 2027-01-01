@@ -128,6 +128,8 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
             // These are for the keyboard, which reads them itself.
             touch_event = None;
             pad_events.clear();
+        } else {
+            scrolling.push(pad.read_sticks()?, &mut views);
         }
 
         let is_scrolling = scrolling.update(touch_event, &mut views);
@@ -142,7 +144,7 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
             scrolling.stop_sliding();
         }
 
-        let was_hidden = focus.show_again(&mut pad_events, &views);
+        let was_hidden = focus.show_again(&mut pad_events, &views, &scrolling);
         pad_events.extend(buttons::take_app_events());
         pad_events = buttons.update(pad_events, &focus, was_hidden, &views);
         let pressed_view = focus.update(&pad_events, pressing_event, &mut views, &mut scrolling);

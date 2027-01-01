@@ -1,9 +1,10 @@
 //! Lets the user scroll with a finger. The content follows the finger, and slides on for a while
-//! when the finger lets go. For the arrow buttons, it glides to where it should be.
+//! when the finger lets go. For the arrow buttons, it glides to where it should be. The sticks move
+//! it as long as they are pushed.
 
 use std::collections;
 
-use vitakit_input::TouchEvent;
+use vitakit_input::{Sticks, TouchEvent};
 
 use crate::views::Views;
 
@@ -22,6 +23,9 @@ const MIN_SPEED: f32 = 0.5;
 /// How many screens the content takes to glide to its place. An arrow button that is held repeats
 /// about as often, so the content moves at the same speed all the time.
 const GLIDE_SCREENS: u32 = 6;
+
+/// How far a stick that is fully pushed scrolls, in pixels per screen.
+const STICK_SPEED: f32 = 16.0;
 
 pub struct Scrolling {
     /// A finger on content that can scroll.
@@ -74,6 +78,32 @@ impl Scrolling {
             Some(TouchEvent::Moved { y, .. }) => self.follow_finger(y, views),
             Some(TouchEvent::Released) => self.release(),
             None => false,
+        }
+    }
+
+    /// Has to be called for each screen. The left stick scrolls what is on the left, and the right
+    /// stick what is on the right. If only one view scrolls, both do.
+    pub fn push(&mut self, sticks: Sticks, views: &mut Views) {
+        if sticks.left_y == 0.0 && sticks.right_y == 0.0 {
+            return;
+        }
+
+        let scroll_places = views.scroll_places();
+        let left_place = scroll_places
+            .iter()
+            .min_by(|a, b| a.center_x().total_cmp(&b.center_x()));
+        let right_place = scroll_places
+            .iter()
+            .max_by(|a, b| a.center_x().total_cmp(&b.center_x()));
+
+        for (place, push) in [(left_place, sticks.left_y), (right_place, sticks.right_y)] {
+            if let Some(place) = place
+                && push != 0.0
+            {
+                self.slide = None;
+                self.glide = None;
+                views.scroll_by(place.id, push * STICK_SPEED);
+            }
         }
     }
 

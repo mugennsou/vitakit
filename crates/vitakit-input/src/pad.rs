@@ -1,4 +1,4 @@
-//! Reads the buttons of the Vita.
+//! Reads the buttons and the sticks of the Vita.
 
 use std::{mem, time};
 
@@ -9,6 +9,10 @@ use crate::settings;
 /// How long an arrow button has to be held until it repeats.
 const TIME_BEFORE_REPEATS: time::Duration = time::Duration::from_millis(400);
 const TIME_BETWEEN_REPEATS: time::Duration = time::Duration::from_millis(90);
+
+/// How far a stick has to be pushed until it counts, of 1. Sticks that nobody touches are not exactly
+/// in the middle.
+const MIN_PUSH: f32 = 0.25;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PadButton {
@@ -41,6 +45,13 @@ pub enum PadEvent {
     /// An arrow button is still held. This comes again and again until the user lets go.
     Repeated(PadButton),
     Released(PadButton),
+}
+
+/// How far the sticks are pushed down, from 0 to 1. Below 0, they are pushed up.
+#[derive(Clone, Copy, Debug)]
+pub struct Sticks {
+    pub left_y: f32,
+    pub right_y: f32,
 }
 
 /// The bit of each button in [`SceCtrlData::buttons`].
@@ -76,17 +87,21 @@ struct HeldArrow {
 impl Pad {
     /// Asks the system once which button confirms, so an app only needs one.
     pub fn new() -> anyhow::Result<Self> {
+        // The system leaves out the sticks otherwise.
+        let result = unsafe { sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG) };
+        anyhow::ensure!(result >= 0, "sceCtrlSetSamplingMode failed: {result:#010x}");
+
         Ok(Self {
             confirm_button: find_confirm_button()?,
             // The button that started the app can still be held. It must not press anything.
-            held: read_held_buttons()?,
+            held: read_data()?.buttons,
             held_arrow: None,
         })
     }
 
     /// What happened since the last call.
     pub fn read(&mut self) -> anyhow::Result<Vec<PadEvent>> {
-        let held_before = mem::replace(&mut self.held, read_held_buttons()?);
+        let held_before = mem::replace(&mut self.held, read_data()?.buttons);
 
         let mut events = Vec::new();
         for (bit, button) in BITS {
@@ -107,6 +122,15 @@ impl Pad {
         events.extend(self.repeat_arrow());
 
         Ok(events)
+    }
+
+    pub fn read_sticks(&self) -> anyhow::Result<Sticks> {
+        let data = read_data()?;
+
+        Ok(Sticks {
+            left_y: find_push(data.ly),
+            right_y: find_push(data.ry),
+        })
     }
 
     fn hold_arrow(&mut self, button: PadButton) {
@@ -131,7 +155,7 @@ impl Pad {
     }
 }
 
-fn read_held_buttons() -> anyhow::Result<SceCtrlButtons> {
+fn read_data() -> anyhow::Result<SceCtrlData> {
     let mut data: SceCtrlData = unsafe { mem::zeroed() };
     let result = unsafe { sceCtrlPeekBufferPositive(0, &mut data, 1) };
     anyhow::ensure!(
@@ -139,7 +163,15 @@ fn read_held_buttons() -> anyhow::Result<SceCtrlButtons> {
         "sceCtrlPeekBufferPositive failed: {result:#010x}"
     );
 
-    Ok(data.buttons)
+    Ok(data)
+}
+
+/// The system gives the position of a stick from 0 to 255.
+fn find_push(position: u8) -> f32 {
+    let push = f32::from(position) / 127.5 - 1.0;
+    let counted_push = (push.abs() - MIN_PUSH).max(0.0) / (1.0 - MIN_PUSH);
+
+    counted_push.copysign(push)
 }
 
 /// Asks the system which button confirms.
