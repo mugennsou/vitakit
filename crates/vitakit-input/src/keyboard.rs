@@ -47,7 +47,7 @@ pub enum KeyboardState {
     Done(String),
 }
 
-/// The open keyboard. Dropping it closes it.
+/// The open keyboard. It has to stay until [`Self::read`] says that it is not open anymore.
 pub struct Keyboard {
     /// The system writes the new text here, in UTF-16 and with a 0 at the end.
     new_text: Vec<u16>,
@@ -91,6 +91,12 @@ impl Keyboard {
         anyhow::ensure!(result >= 0, "sceImeDialogInit failed: {result:#010x}");
 
         Ok(Self { new_text })
+    }
+
+    /// Asks the keyboard to close, which takes some screens. The user loses what they wrote.
+    pub fn cancel(&self) {
+        // Fails if the keyboard is closed already, which is fine.
+        unsafe { sceImeDialogAbort() };
     }
 
     /// Has to be called for each screen. Drop the keyboard as soon as it is not open anymore.

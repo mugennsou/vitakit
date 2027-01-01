@@ -1,6 +1,7 @@
 //! Shows everything that `vitakit-gxm` can do, each picture for 4 seconds.
 
 use vitakit_gxm::{Area, Border, Image, PixelKind, Rectangle, Shadow, Shape, Texture, TexturePart};
+use vitakit_input::{Keyboard, KeyboardKind, KeyboardOptions, KeyboardState};
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 const GREEN: [u8; 4] = [0, 255, 0, 255];
@@ -177,15 +178,20 @@ fn show_borders_and_shadows(gpu: &mut vitakit_gxm::Gpu) -> anyhow::Result<()> {
 
 /// The keyboard of the system in front of a blue picture.
 fn show_keyboard(gpu: &mut vitakit_gxm::Gpu) -> anyhow::Result<()> {
-    let _keyboard = vitakit_input::Keyboard::open(&vitakit_input::KeyboardOptions {
+    let keyboard = Keyboard::open(&KeyboardOptions {
         title: "title",
         text: "text",
-        kind: vitakit_input::KeyboardKind::All,
+        kind: KeyboardKind::All,
         is_multiline: false,
         is_password: false,
     })?;
 
     for _ in 0..4 * 60 {
+        gpu.show_behind_dialog(&[rectangle(0.0, 0.0, 960.0, 544.0, BLUE)])?;
+    }
+
+    keyboard.cancel();
+    while matches!(keyboard.read()?, KeyboardState::Open) {
         gpu.show_behind_dialog(&[rectangle(0.0, 0.0, 960.0, 544.0, BLUE)])?;
     }
 
