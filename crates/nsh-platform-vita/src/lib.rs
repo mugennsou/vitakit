@@ -196,15 +196,33 @@ fn engine_config(
         header_heights: nsh_core::NO_NATIVE_HEADER,
         // What the app saves with `Storage` is in the file `storage.json` there.
         data_dir: Some(format!("ux0:data/vitakit/{}", vitakit_log::read_title_id()).into()),
-        environment: platform::Environment {
-            window: screen_size,
-            // NSH has no name for the Vita's system, and takes iOS if none is given.
-            os: platform::Os::Android,
-            platform: Some("vita"),
-            ..Default::default()
-        },
+        environment: find_environment(screen_size),
         runtime: Some(runtime.clone()),
         network: Some(Arc::new(network)),
         ..nsh_engine::EngineConfig::new(nsh_engine::App::Rust(root))
     }
+}
+
+/// What apps can ask NSH about the Vita and its user.
+fn find_environment(screen_size: nsh_core::Size<nsh_core::Points>) -> platform::Environment {
+    let mut environment = platform::Environment {
+        window: screen_size,
+        // NSH has no name for the Vita's system, and takes iOS if none is given.
+        os: platform::Os::Android,
+        platform: Some("vita"),
+        ..Default::default()
+    };
+
+    let language = vitakit_input::read_language()
+        .inspect_err(|error| log::warn!("The app uses English: {error:#}"))
+        .ok()
+        .and_then(platform::Locale::parse);
+    if let Some(language) = language {
+        environment.locale = language;
+        // English stays in the list, for apps that do not have the language of the user.
+        let languages = &mut environment.locale_settings.languages;
+        *languages = languages.preferring(language);
+    }
+
+    environment
 }

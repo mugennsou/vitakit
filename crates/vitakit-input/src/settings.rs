@@ -27,6 +27,35 @@ pub fn read_user_name() -> anyhow::Result<String> {
     Ok(name.to_string_lossy().into_owned())
 }
 
+/// The language that the user chose for this Vita, as a tag such as `en-US` or `zh-Hans`.
+pub fn read_language() -> anyhow::Result<&'static str> {
+    let tag = match read(SCE_SYSTEM_PARAM_ID_LANG)? {
+        SCE_SYSTEM_PARAM_LANG_JAPANESE => "ja-JP",
+        SCE_SYSTEM_PARAM_LANG_ENGLISH_US => "en-US",
+        SCE_SYSTEM_PARAM_LANG_FRENCH => "fr-FR",
+        SCE_SYSTEM_PARAM_LANG_SPANISH => "es-ES",
+        SCE_SYSTEM_PARAM_LANG_GERMAN => "de-DE",
+        SCE_SYSTEM_PARAM_LANG_ITALIAN => "it-IT",
+        SCE_SYSTEM_PARAM_LANG_DUTCH => "nl-NL",
+        SCE_SYSTEM_PARAM_LANG_PORTUGUESE_PT => "pt-PT",
+        SCE_SYSTEM_PARAM_LANG_RUSSIAN => "ru-RU",
+        SCE_SYSTEM_PARAM_LANG_KOREAN => "ko-KR",
+        SCE_SYSTEM_PARAM_LANG_CHINESE_T => "zh-Hant",
+        SCE_SYSTEM_PARAM_LANG_CHINESE_S => "zh-Hans",
+        SCE_SYSTEM_PARAM_LANG_FINNISH => "fi-FI",
+        SCE_SYSTEM_PARAM_LANG_SWEDISH => "sv-SE",
+        SCE_SYSTEM_PARAM_LANG_DANISH => "da-DK",
+        SCE_SYSTEM_PARAM_LANG_NORWEGIAN => "nb-NO",
+        SCE_SYSTEM_PARAM_LANG_POLISH => "pl-PL",
+        SCE_SYSTEM_PARAM_LANG_PORTUGUESE_BR => "pt-BR",
+        SCE_SYSTEM_PARAM_LANG_ENGLISH_GB => "en-GB",
+        SCE_SYSTEM_PARAM_LANG_TURKISH => "tr-TR",
+        number => anyhow::bail!("the system has an unknown language: {number}"),
+    };
+
+    Ok(tag)
+}
+
 /// `id` is one of `SCE_SYSTEM_PARAM_ID_…`.
 pub fn read(id: SceSystemParamId) -> anyhow::Result<u32> {
     start()?;
