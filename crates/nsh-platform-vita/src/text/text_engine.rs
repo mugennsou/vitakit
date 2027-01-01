@@ -47,6 +47,7 @@ impl TextEngine for VitaTextEngine {
             true => cosmic_text::Wrap::None,
             false => cosmic_text::Wrap::WordOrGlyph,
         });
+        buffer.set_ellipsize(find_ellipsis(text));
 
         let mut fonts = self.fonts.borrow_mut();
         let runs = fonts
@@ -187,6 +188,8 @@ fn is_supported(text: &nsh_core::AttributedText, style: &nsh_core::ResolvedTextS
         spans: text.spans.clone(),
         align: text.align,
         no_wrap: text.no_wrap,
+        max_lines: text.max_lines,
+        ellipsize: text.ellipsize,
         paragraph_strut: text.paragraph_strut,
         locale: text.locale,
         ..nsh_core::AttributedText::default()
@@ -201,7 +204,25 @@ fn is_supported(text: &nsh_core::AttributedText, style: &nsh_core::ResolvedTextS
         ..nsh_core::ResolvedTextStyle::default()
     };
 
-    *text == supported_text && *style == supported_style
+    let is_cut_without_ellipsis =
+        text.max_lines > 0 && text.ellipsize == nsh_core::EllipsizeMode::Clip;
+
+    *text == supported_text && *style == supported_style && !is_cut_without_ellipsis
+}
+
+/// Where "…" stands in a text with more lines than it can have.
+fn find_ellipsis(text: &nsh_core::AttributedText) -> cosmic_text::Ellipsize {
+    // An app that sets no limit gets 0.
+    if text.max_lines == 0 {
+        return cosmic_text::Ellipsize::None;
+    }
+
+    let limit = cosmic_text::EllipsizeHeightLimit::Lines(text.max_lines as usize);
+    match text.ellipsize {
+        nsh_core::EllipsizeMode::Head => cosmic_text::Ellipsize::Start(limit),
+        nsh_core::EllipsizeMode::Middle => cosmic_text::Ellipsize::Middle(limit),
+        _ => cosmic_text::Ellipsize::End(limit),
+    }
 }
 
 /// Whether characters should have their Japanese forms. Only Japanese text has kana.
