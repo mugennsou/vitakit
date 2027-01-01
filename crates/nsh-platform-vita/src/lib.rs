@@ -25,7 +25,7 @@ use nsh_core::{element, platform};
 use vitakit_fonts::Fonts;
 use vitakit_input::{Pad, TouchEvent, TouchScreen};
 
-pub use buttons::{ActiveButton, ButtonListener, active_buttons};
+pub use buttons::{ActiveButton, ButtonListener, active_buttons, press_button};
 pub use vitakit_input::PadButton;
 
 use crate::{
@@ -135,15 +135,15 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
         if is_scrolling {
             focus.cancel_touch();
         }
-        if let Some(TouchEvent::Pressed { .. }) = touch_event {
-            focus.hide();
+        if let Some(TouchEvent::Pressed { x, y }) = touch_event {
+            focus.hide(views.find_front_place(x, y));
         }
         if !pad_events.is_empty() {
             scrolling.stop_sliding();
         }
 
-        let was_hidden = focus.is_hidden;
-        focus.show_again(&mut pad_events, &views);
+        let was_hidden = focus.show_again(&mut pad_events, &views);
+        pad_events.extend(buttons::take_app_events());
         pad_events = buttons.update(pad_events, &focus, was_hidden, &views);
         let pressed_view = focus.update(&pad_events, pressing_event, &mut views, &mut scrolling);
         if let Some(view) = pressed_view {

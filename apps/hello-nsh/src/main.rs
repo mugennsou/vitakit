@@ -3,7 +3,7 @@
 //! of the screen, it shows what the buttons of the Vita do at the moment.
 
 use nsh_core::{element, prelude::*, storage::Storage};
-use nsh_platform_vita::{ActiveButton, ButtonListener, PadButton};
+use nsh_platform_vita::{ButtonListener, PadButton};
 
 const TEXT_COLOR: u32 = 0xcdd6f4;
 const BUTTON_COLOR: u32 = 0x45475a;
@@ -37,24 +37,38 @@ fn HelloNsh() -> impl IntoElement {
     view().flex_1().child(pages).child(button_hints())
 }
 
-/// A line that shows what the buttons of the Vita do at the moment.
+/// A line that shows what the buttons of the Vita do at the moment. It also works with a finger.
 fn button_hints() -> impl IntoElement {
     let buttons = nsh_platform_vita::active_buttons();
-    let hints = move || {
-        let hints: Vec<String> = buttons.get().iter().map(button_hint).collect();
-
-        hints.join("　")
+    let confirm_button = nsh_platform_vita::confirm_button();
+    let cancel_button = match confirm_button {
+        PadButton::Circle => PadButton::Cross,
+        _ => PadButton::Circle,
     };
 
     view()
         .h(px(44.0))
         .px(px(24.0))
+        .gap(px(32.0))
+        .flex_row()
         .bg(rgb(0x181825))
-        .child(text(hints).text_size(px(22.0)).text_color(rgb(TEXT_COLOR)))
+        .child(button_hint(confirm_button, "确定".into()))
+        .child(button_hint(cancel_button, "返回".into()))
+        .child(element::dynamic(move || {
+            let hints: Vec<View> = buttons
+                .get()
+                .into_iter()
+                .map(|active_button| button_hint(active_button.button, active_button.label))
+                .collect();
+
+            hints
+        }))
 }
 
-fn button_hint(active_button: &ActiveButton) -> String {
-    let button = match active_button.button {
+fn button_hint(button: PadButton, label: element::SharedString) -> View {
+    let name = match button {
+        PadButton::Circle => "○".into(),
+        PadButton::Cross => "×".into(),
         PadButton::Triangle => "△".into(),
         PadButton::Square => "□".into(),
         PadButton::Left => "←".into(),
@@ -62,7 +76,16 @@ fn button_hint(active_button: &ActiveButton) -> String {
         button => format!("{button:?}"),
     };
 
-    format!("{button} {}", active_button.label)
+    view()
+        .justify_center()
+        .active(|style| style.opacity(0.5))
+        .focusable(false)
+        .on_press(move || nsh_platform_vita::press_button(button))
+        .child(
+            text(format!("{name} {label}"))
+                .text_size(px(22.0))
+                .text_color(rgb(TEXT_COLOR)),
+        )
 }
 
 fn home(number: Signal<i32>, opened_row: Signal<Option<i32>>) -> impl IntoElement {

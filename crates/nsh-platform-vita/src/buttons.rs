@@ -17,12 +17,14 @@ use crate::{focus::Focus, views::Views};
 pub const QUESTION: nsh_core::EventKind = nsh_core::EventKind::AccessibilityAction;
 
 thread_local! {
-    /// NSH runs the code of the app later, but on the same thread. This is how both share answers.
-    static ANSWERS: RefCell<Answers> = RefCell::new(Answers::new());
+    /// NSH runs the code of the app later, but on the same thread.
+    static SHARED: RefCell<Shared> = RefCell::new(Shared::new());
 }
 
-/// What the views have answered since they were asked.
-struct Answers {
+/// What the code of the app tells us, mostly what the views have answered since they were asked.
+struct Shared {
+    /// The buttons that the app has pressed itself.
+    app_presses: Vec<PadButton>,
     /// The buttons that the user pressed, and that no view has used yet.
     unused_presses: Vec<PadButton>,
     /// The buttons that views have code for, those of the closest view first.
@@ -72,7 +74,7 @@ pub trait ButtonListener: element::Interactive {
         };
 
         self.on(QUESTION, move |_: &nsh_core::EventPayload| {
-            let is_pressed = ANSWERS.with_borrow_mut(|answers| answers.add(&active_button));
+            let is_pressed = SHARED.with_borrow_mut(|shared| shared.add(&active_button));
             if is_pressed {
                 on_press();
             }
@@ -85,7 +87,7 @@ impl<View: element::Interactive> ButtonListener for View {}
 /// The buttons that do something at the moment, such as to show them at the bottom of the screen.
 /// Has to be called in a component.
 pub fn active_buttons() -> element::Signal<Vec<ActiveButton>> {
-    let mut receiver = ANSWERS.with_borrow(|answers| answers.sender.subscribe());
+    let mut receiver = SHARED.with_borrow(|shared| shared.sender.subscribe());
     let buttons = element::signal(receiver.borrow_and_update().clone());
 
     // This ends together with the component.
@@ -97,6 +99,25 @@ pub fn active_buttons() -> element::Signal<Vec<ActiveButton>> {
     });
 
     buttons
+}
+
+/// Does what happens when the user presses a button, such as when the user touches the line that
+/// shows the button. Also works for circle and cross.
+///
+/// The view that the user touches should have `focusable(false)`. Otherwise it gets the focus, and
+/// the view that had it does not hear the button anymore.
+pub fn press_button(button: PadButton) {
+    SHARED.with_borrow_mut(|shared| shared.app_presses.push(button));
+}
+
+/// The events of the buttons that the app has pressed since the last call.
+pub fn take_app_events() -> Vec<PadEvent> {
+    let presses = SHARED.with_borrow_mut(|shared| mem::take(&mut shared.app_presses));
+
+    presses
+        .into_iter()
+        .flat_map(|button| [PadEvent::Pressed(button), PadEvent::Released(button)])
+        .collect()
 }
 
 /// Asks the views about the buttons.
@@ -126,7 +147,7 @@ impl Buttons {
         was_hidden: bool,
         views: &Views,
     ) -> Vec<PadEvent> {
-        let unused_presses = ANSWERS.with_borrow_mut(Answers::finish);
+        let unused_presses = SHARED.with_borrow_mut(Shared::finish);
         let mut events_for_focus: Vec<PadEvent> =
             unused_presses.into_iter().map(PadEvent::Pressed).collect();
 
@@ -166,7 +187,7 @@ impl Buttons {
         presses: Vec<PadButton>,
         are_complete: bool,
     ) {
-        ANSWERS.with_borrow_mut(|answers| answers.start(presses, are_complete));
+        SHARED.with_borrow_mut(|shared| shared.start(presses, are_complete));
 
         for view in &asked_views {
             self.nsh
@@ -176,9 +197,10 @@ impl Buttons {
     }
 }
 
-impl Answers {
+impl Shared {
     fn new() -> Self {
         Self {
+            app_presses: Vec::new(),
             unused_presses: Vec::new(),
             active_buttons: Vec::new(),
             are_complete: true,

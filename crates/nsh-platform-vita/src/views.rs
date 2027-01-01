@@ -56,6 +56,8 @@ struct View {
     listens_to_buttons: bool,
     /// The app does not let the user press the view at the moment.
     is_disabled: bool,
+    /// The app lets a finger press the view, but the view never gets the focus.
+    never_gets_focus: bool,
     /// Neither the view nor its children are shown.
     is_hidden: bool,
     /// This is a page below another one, or a page or a dialog that the user has left.
@@ -104,6 +106,8 @@ pub struct Place {
     /// What a finger on this view presses: the view itself, or else the closest one around it
     /// that can be pressed. None if there is none, even if there is something behind this view.
     pub pressed_view: Option<nsh_core::NodeId>,
+    /// That view never gets the focus, so a finger on it leaves the focus where it is.
+    pub keeps_focus: bool,
     /// What a finger on this view scrolls: the view itself or the closest one around it, if it
     /// can scroll.
     pub scroll_view: Option<nsh_core::NodeId>,
@@ -258,7 +262,9 @@ impl Views {
                 view.listens_to_buttons = events.contains(buttons::QUESTION);
             }
             nsh_core::MountItem::ViewProps { id, props } if are_supported_props(&props) => {
-                self.view(id)?.is_disabled = props.disabled;
+                let view = self.view(id)?;
+                view.is_disabled = props.disabled;
+                view.never_gets_focus = props.focusable == Some(false);
             }
             // The states in which the view looks different, such as pressed. `focus` tells NSH
             // about them without being asked. Only hovering is left out, as the Vita has no mouse.
@@ -486,6 +492,7 @@ impl Views {
         let root = Place {
             id: nsh_core::ROOT_ID,
             pressed_view: None,
+            keeps_focus: false,
             scroll_view: None,
             clip: vitakit_gxm::Area::SCREEN,
             opacity: 1.0,
@@ -531,11 +538,11 @@ impl Views {
             .input
             .as_ref()
             .is_some_and(|input| input.config.editable);
-        let pressed_view = match view.is_pressable || can_write {
+        let (pressed_view, keeps_focus) = match view.is_pressable || can_write {
             // Nothing behind a disabled view can be pressed either.
-            true if view.is_disabled => None,
-            true => Some(id),
-            false => parent.pressed_view,
+            true if view.is_disabled => (None, false),
+            true => (Some(id), view.never_gets_focus),
+            false => (parent.pressed_view, parent.keeps_focus),
         };
         let scroll_view = match view.max_offset() > 0.0 {
             true => Some(id),
@@ -557,6 +564,7 @@ impl Views {
         Place {
             id,
             pressed_view,
+            keeps_focus,
             scroll_view,
             clip,
             opacity: parent.opacity * view.opacity,
@@ -588,6 +596,7 @@ impl Default for View {
             is_pressable: false,
             listens_to_buttons: false,
             is_disabled: false,
+            never_gets_focus: false,
             is_hidden: style.hidden,
             is_away: false,
             stack: navigation::Stack::default(),
@@ -768,6 +777,8 @@ fn are_supported(events: nsh_core::EventMask, kind: nsh_core::ViewKind) -> bool 
 fn are_supported_props(props: &nsh_core::ViewProps) -> bool {
     let supported_part = nsh_core::ViewProps {
         disabled: props.disabled,
+        // A view that gets the focus without being pressable is not supported yet.
+        focusable: props.focusable.filter(|is_focusable| !is_focusable),
         // For screen readers, which the Vita does not have.
         accessibility: props.accessibility.clone(),
         ..nsh_core::ViewProps::default()
