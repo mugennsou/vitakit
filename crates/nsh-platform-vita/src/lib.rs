@@ -5,6 +5,7 @@
 
 mod changes;
 mod focus;
+mod pictures;
 mod scrolling;
 mod text;
 mod views;
@@ -24,6 +25,7 @@ use vitakit_input::{Pad, TouchScreen};
 use crate::{
     changes::ChangeSender,
     focus::Focus,
+    pictures::Pictures,
     scrolling::Scrolling,
     text::{GlyphPictures, VitaTextEngine},
     views::Views,
@@ -64,7 +66,11 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
     let mut engine = nsh_engine::LocalEngine::start(config, text_engine, change_sender)
         .context("NSH could not start the app")?;
 
-    let mut views = Views::new(GlyphPictures::new(fonts), engine.control());
+    let mut views = Views::new(
+        GlyphPictures::new(fonts),
+        Pictures::new()?,
+        engine.control(),
+    );
     let mut pad = Pad::new()?;
     let mut touch_screen = TouchScreen::new()?;
     let mut focus = Focus::new(engine.control(), pad.confirm_button);
@@ -77,6 +83,8 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
         for change in changes.try_iter() {
             views.apply(change)?;
         }
+
+        views.receive_pictures(&gpu)?;
 
         // Tells NSH what the user did. The app answers when the engine runs next.
         let touch_event = touch_screen.read()?;

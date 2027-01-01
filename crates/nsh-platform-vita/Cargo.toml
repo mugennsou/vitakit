@@ -9,6 +9,7 @@ publish = false
 anyhow = "1"
 cosmic-text = { version = "0.19", default-features = false, features = ["no_std", "swash"] }
 etagere = "0.3"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 log = "0.4"
 nsh-core = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita" }
 nsh-engine = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita", default-features = false }

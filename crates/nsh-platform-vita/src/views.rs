@@ -1,10 +1,14 @@
 //! The views of the app, as NSH last described them.
 
-use std::collections;
+use std::{collections, sync::Arc};
 
 use anyhow::Context as _;
 
-use crate::text::{GlyphPictures, TextBlock};
+use crate::{
+    pictures::Pictures,
+    pictures::ReadyPicture,
+    text::{GlyphPictures, TextBlock},
+};
 
 /// How much is shown above or below a view that is scrolled to, in pixels. It tells the user that
 /// there is more.
@@ -13,6 +17,7 @@ const SCROLL_MARGIN: f32 = 40.0;
 pub struct Views {
     views: collections::HashMap<nsh_core::NodeId, View>,
     glyph_pictures: GlyphPictures,
+    pictures: Pictures,
     /// Tells NSH where the user scrolled to.
     nsh: nsh_engine::EngineControl,
     /// Whether the screen looks different now. Whoever draws it sets this back.
@@ -26,6 +31,7 @@ struct View {
     background: nsh_core::Color,
     corner_radii: nsh_core::CornerRadii,
     text: Option<Text>,
+    image: Option<Image>,
     /// Whether the app wants to know when the user presses the view.
     is_pressable: bool,
     /// The app does not let the user press the view at the moment.
@@ -46,6 +52,14 @@ struct Text {
     start: nsh_core::Point<nsh_core::Points>,
 }
 
+struct Image {
+    uri: Arc<str>,
+    /// How the picture fills a view that has another shape.
+    resize_mode: nsh_core::ResizeMode,
+    /// Which part is shown if not all of it is, such as the middle.
+    position: nsh_core::ObjectPosition,
+}
+
 #[derive(Default)]
 struct Scroll {
     content_height: f32,
@@ -61,7 +75,8 @@ pub struct Place {
     /// What a finger on this view presses: the view itself, or else the closest one around it
     /// that can be pressed. None if there is none, even if there is something behind this view.
     pub pressed_view: Option<nsh_core::NodeId>,
-    /// What a finger on this view scrolls: the closest view around it that can scroll.
+    /// What a finger on this view scrolls: the view itself or the closest one around it, if it
+    /// can scroll.
     pub scroll_view: Option<nsh_core::NodeId>,
     /// The view is only shown in this area, because a view around it scrolls.
     clip: vitakit_gxm::Area,
@@ -73,10 +88,15 @@ pub struct Place {
 
 impl Views {
     /// Holds only the root, which NSH expects to exist.
-    pub fn new(glyph_pictures: GlyphPictures, nsh: nsh_engine::EngineControl) -> Self {
+    pub fn new(
+        glyph_pictures: GlyphPictures,
+        pictures: Pictures,
+        nsh: nsh_engine::EngineControl,
+    ) -> Self {
         Self {
             views: collections::HashMap::from([(nsh_core::ROOT_ID, View::default())]),
             glyph_pictures,
+            pictures,
             nsh,
             have_changed: false,
         }
@@ -88,7 +108,8 @@ impl Views {
         match change {
             nsh_core::MountItem::Create {
                 id,
-                kind: nsh_core::ViewKind::View | nsh_core::ViewKind::Text,
+                kind:
+                    nsh_core::ViewKind::View | nsh_core::ViewKind::Text | nsh_core::ViewKind::Image,
             } => {
                 self.views.insert(id, View::default());
             }
@@ -157,6 +178,18 @@ impl Views {
                     start: content.origin,
                 });
             }
+            nsh_core::MountItem::Image {
+                id,
+                source,
+                resize_mode,
+                options,
+            } if are_supported_options(&options) => {
+                self.view(id)?.image = source.map(|source| Image {
+                    uri: source.uri,
+                    resize_mode,
+                    position: options.position,
+                });
+            }
             nsh_core::MountItem::Events { id, events } if are_supported(events) => {
                 self.view(id)?.is_pressable = events.contains(nsh_core::EventKind::Press);
             }
@@ -166,6 +199,8 @@ impl Views {
             // The states in which the view looks different, such as pressed. `focus` tells NSH
             // about them without being asked. Only hovering is left out, as the Vita has no mouse.
             nsh_core::MountItem::TrackStates { .. } => {}
+            // That a child reaches out of a view. A finger finds it there without being told.
+            nsh_core::MountItem::Overflow { .. } => {}
             nsh_core::MountItem::LayoutDirection { rtl: false } => {}
             // The language of the app. Each text also comes with its own.
             nsh_core::MountItem::Command {
@@ -220,9 +255,14 @@ impl Views {
         places.retain(Place::is_visible);
 
         self.glyph_pictures.start_screen();
+        self.pictures.start_screen();
         for place in &places {
-            if let Some(text) = &self.views[&place.id].text {
+            let view = &self.views[&place.id];
+            if let Some(text) = &view.text {
                 self.glyph_pictures.prepare(text_block(&text.layout)?)?;
+            }
+            if let Some(image) = &view.image {
+                self.pictures.prepare(&image.uri, place.width, place.height);
             }
         }
 
@@ -231,6 +271,14 @@ impl Views {
             let view = &self.views[&place.id];
             shapes.push(vitakit_gxm::Shape::Clip(place.clip));
             shapes.push(vitakit_gxm::Shape::Rectangle(find_rectangle(view, place)));
+
+            if let Some(image) = &view.image
+                && let Some(picture) = self.pictures.find(&image.uri, place.width, place.height)
+            {
+                shapes.push(vitakit_gxm::Shape::Image(find_image(
+                    view, place, image, picture,
+                )));
+            }
 
             if let Some(text) = &view.text {
                 let block = text_block(&text.layout)?;
@@ -241,6 +289,15 @@ impl Views {
         }
 
         Ok(shapes)
+    }
+
+    /// Shows the pictures that were loaded since the last call.
+    pub fn receive_pictures(&mut self, gpu: &vitakit_gxm::Gpu) -> anyhow::Result<()> {
+        if self.pictures.receive(gpu)? {
+            self.have_changed = true;
+        }
+
+        Ok(())
     }
 
     fn find_offset(&self, id: nsh_core::NodeId) -> f32 {
@@ -285,8 +342,10 @@ impl Views {
             scroll.requests += 1;
         }
 
-        self.scroll_to(id, offset);
-        self.report_offset(id);
+        let is_reported = self.scroll_to(id, offset);
+        if !is_reported {
+            self.report_offset(id);
+        }
 
         Ok(())
     }
@@ -398,6 +457,13 @@ impl View {
             None => 0.0,
         }
     }
+
+    fn find_corner_radii(&self) -> [f32; 4] {
+        // Makes radii smaller that are too large for the view, as in CSS.
+        let corner_radii = self.corner_radii.fit(self.frame.size).to_array();
+
+        corner_radii.map(|radius| radius.0)
+    }
 }
 
 impl Place {
@@ -436,16 +502,53 @@ impl Place {
 
 /// The background of a view.
 fn find_rectangle(view: &View, place: &Place) -> vitakit_gxm::Rectangle {
-    // Makes radii smaller that are too large for the view, as in CSS.
-    let corner_radii = view.corner_radii.fit(view.frame.size).to_array();
-
     vitakit_gxm::Rectangle {
         x: place.x,
         y: place.y,
         width: place.width,
         height: place.height,
         color: view.background.0.to_be_bytes(),
-        corner_radii: corner_radii.map(|radius| radius.0),
+        corner_radii: view.find_corner_radii(),
+    }
+}
+
+/// The picture of a view. It can be smaller than the view, or be cut off at its edges.
+fn find_image<'a>(
+    view: &View,
+    place: &Place,
+    image: &Image,
+    picture: &'a ReadyPicture,
+) -> vitakit_gxm::Image<'a> {
+    let fitted = image
+        .resize_mode
+        .fit(picture.natural_size, view.frame.size, image.position);
+    let whole = vitakit_gxm::Area {
+        // Pictures are only sharp at whole pixels.
+        x: (place.x + fitted.origin.x.0).round(),
+        y: (place.y + fitted.origin.y.0).round(),
+        width: fitted.size.width.0,
+        height: fitted.size.height.0,
+    };
+    let shown = whole.overlap(&place.area());
+
+    // How many pixels of the texture there are for each pixel of the screen.
+    let scale_x = picture.texture.width as f32 / whole.width;
+    let scale_y = picture.texture.height as f32 / whole.height;
+
+    vitakit_gxm::Image {
+        x: shown.x,
+        y: shown.y,
+        width: shown.width,
+        height: shown.height,
+        texture: &picture.texture,
+        part: vitakit_gxm::TexturePart {
+            x: ((shown.x - whole.x) * scale_x) as u32,
+            y: ((shown.y - whole.y) * scale_y) as u32,
+            width: (shown.width * scale_x) as u32,
+            height: (shown.height * scale_y) as u32,
+        },
+        color: [255; 4],
+        corner_radii: view.find_corner_radii(),
     }
 }
 
@@ -497,4 +600,15 @@ fn are_supported_props(props: &nsh_core::ViewProps) -> bool {
     };
 
     *props == supported_part
+}
+
+fn are_supported_options(options: &nsh_core::ImageOptions) -> bool {
+    let supported_part = nsh_core::ImageOptions {
+        position: options.position,
+        // A picture appears at once, and does not fade in.
+        fade_ms: options.fade_ms,
+        ..nsh_core::ImageOptions::default()
+    };
+
+    *options == supported_part
 }

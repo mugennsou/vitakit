@@ -1,4 +1,5 @@
-//! Shows what NSH can do on the Vita: a number with buttons that change it, and a long list.
+//! Shows what NSH can do on the Vita: a picture, a number with buttons that change it, and a long
+//! list.
 
 use nsh_core::{element, prelude::*};
 
@@ -39,7 +40,14 @@ fn counter(number: Signal<i32>) -> impl IntoElement {
     view()
         .w(px(440.0))
         .justify_center()
-        .gap(px(24.0))
+        .gap(px(20.0))
+        .child(
+            // The file assets/picture.jpg.
+            image(asset!("picture.jpg"))
+                .w(px(90.0))
+                .h(px(126.0))
+                .rounded(px(12.0)),
+        )
         .child(
             text("用手指点和拖动，或者用方向键选择、用确认键按下")
                 .text_size(px(24.0))
@@ -47,7 +55,7 @@ fn counter(number: Signal<i32>) -> impl IntoElement {
         )
         .child(
             text(move || number.get().to_string())
-                .text_size(px(96.0))
+                .text_size(px(72.0))
                 .text_color(rgb(TEXT_COLOR)),
         )
         .child(button(
@@ -63,7 +71,7 @@ fn counter(number: Signal<i32>) -> impl IntoElement {
 /// Gray, blue when it is selected with the arrow buttons, and orange while it is pressed.
 fn button(label: impl Fn() -> String + 'static, on_press: impl Fn() + 'static) -> impl IntoElement {
     view()
-        .py(px(20.0))
+        .py(px(16.0))
         .items_center()
         .rounded(px(16.0))
         .bg(rgb(BUTTON_COLOR))

@@ -1,0 +1,265 @@
+//! Loads the pictures that the app shows, from the files in its `assets` directory.
+//!
+//! Another thread reads and decodes them, because that takes longer than the time between two
+//! screens. A view stays empty until its picture is there.
+
+use std::{collections, fs, sync::Arc, sync::mpsc, thread};
+
+use anyhow::Context as _;
+
+/// Where the system shows the files of the app, and where `cargo vitakit` puts its assets there.
+const ASSETS_DIRECTORY: &str = "app0:/assets";
+
+/// How much memory the pictures can take, in bytes. Above that, those that are not on the screen
+/// are removed. The GPU has 128 MB, also for other things.
+const MAX_MEMORY_SIZE: usize = 48 * 1024 * 1024;
+
+/// The GPU can still be drawing this many earlier screens, whose pictures have to stay.
+const SCREENS_IN_WORK: u64 = 2;
+
+pub struct Pictures {
+    /// To the thread that loads.
+    requests: mpsc::Sender<Request>,
+    /// From the thread that loads.
+    results: mpsc::Receiver<LoadResult>,
+    pictures: collections::HashMap<Request, Picture>,
+    /// Counts the screens that were drawn.
+    screen_number: u64,
+}
+
+/// A picture, and the size of the view that shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Request {
+    uri: Arc<str>,
+    width: u32,
+    height: u32,
+}
+
+struct LoadResult {
+    request: Request,
+    picture: anyhow::Result<LoadedPicture>,
+}
+
+struct LoadedPicture {
+    /// The size in the file. The pixels can be fewer.
+    natural_size: nsh_core::Size<nsh_core::Points>,
+    pixels: image::RgbaImage,
+}
+
+struct Picture {
+    state: PictureState,
+    /// The number of the last screen with this picture.
+    last_screen: u64,
+}
+
+enum PictureState {
+    Loading,
+    Failed,
+    Ready(ReadyPicture),
+}
+
+pub struct ReadyPicture {
+    pub natural_size: nsh_core::Size<nsh_core::Points>,
+    pub texture: vitakit_gxm::Texture,
+}
+
+impl Pictures {
+    pub fn new() -> anyhow::Result<Self> {
+        let (request_sender, requests) = mpsc::channel();
+        let (result_sender, results) = mpsc::channel();
+        thread::Builder::new()
+            .name("pictures".into())
+            .stack_size(1024 * 1024)
+            .spawn(move || load_pictures(&requests, &result_sender))
+            .context("the thread that loads pictures did not start")?;
+
+        Ok(Self {
+            requests: request_sender,
+            results,
+            pictures: collections::HashMap::new(),
+            screen_number: 0,
+        })
+    }
+
+    /// Has to be called before the pictures of each screen are prepared.
+    pub fn start_screen(&mut self) {
+        self.screen_number += 1;
+    }
+
+    /// Starts to load a picture for a view of this size, if that has not happened yet.
+    pub fn prepare(&mut self, uri: &Arc<str>, width: f32, height: f32) {
+        let request = Request::new(uri, width, height);
+        let screen_number = self.screen_number;
+
+        let picture = self.pictures.entry(request).or_insert_with_key(|request| {
+            // Fails only if the thread has ended, and then the picture never comes.
+            let _ = self.requests.send(request.clone());
+
+            Picture {
+                state: PictureState::Loading,
+                last_screen: screen_number,
+            }
+        });
+        picture.last_screen = screen_number;
+    }
+
+    /// The picture for a view of this size, if it is there already.
+    pub fn find(&self, uri: &Arc<str>, width: f32, height: f32) -> Option<&ReadyPicture> {
+        let picture = self.pictures.get(&Request::new(uri, width, height))?;
+
+        match &picture.state {
+            PictureState::Ready(ready) => Some(ready),
+            PictureState::Loading | PictureState::Failed => None,
+        }
+    }
+
+    /// Hands pictures that were loaded to the GPU. Returns whether there were any.
+    pub fn receive(&mut self, gpu: &vitakit_gxm::Gpu) -> anyhow::Result<bool> {
+        let mut has_new = false;
+        for result in self.results.try_iter() {
+            let Some(picture) = self.pictures.get_mut(&result.request) else {
+                continue;
+            };
+
+            picture.state = match result.picture.and_then(create_texture) {
+                Ok(ready) => PictureState::Ready(ready),
+                Err(error) => {
+                    log::error!("{} cannot be shown: {error:#}", result.request.uri);
+
+                    PictureState::Failed
+                }
+            };
+            has_new = true;
+        }
+
+        if has_new {
+            self.remove_unused(gpu)?;
+        }
+
+        Ok(has_new)
+    }
+
+    /// Removes the pictures that were not shown for the longest time, until the rest is small
+    /// enough.
+    fn remove_unused(&mut self, gpu: &vitakit_gxm::Gpu) -> anyhow::Result<()> {
+        let mut memory_size: usize = self.pictures.values().map(Picture::memory_size).sum();
+
+        while memory_size > MAX_MEMORY_SIZE {
+            let unused_pictures = self.pictures.iter().filter(|(_, picture)| {
+                picture.memory_size() > 0
+                    && picture.last_screen + SCREENS_IN_WORK < self.screen_number
+            });
+            let oldest = unused_pictures.min_by_key(|(_, picture)| picture.last_screen);
+            let Some(request) = oldest.map(|(request, _)| request.clone()) else {
+                return Ok(());
+            };
+
+            if let Some(picture) = self.pictures.remove(&request) {
+                memory_size -= picture.memory_size();
+                if let PictureState::Ready(ready) = picture.state {
+                    gpu.free_texture(ready.texture)?;
+                }
+            }
+        }
+
+        Ok(())
+    }
+}
+
+impl Request {
+    fn new(uri: &Arc<str>, width: f32, height: f32) -> Self {
+        Self {
+            uri: uri.clone(),
+            width: width.ceil() as u32,
+            height: height.ceil() as u32,
+        }
+    }
+}
+
+impl Picture {
+    /// In bytes.
+    fn memory_size(&self) -> usize {
+        match &self.state {
+            PictureState::Ready(ready) => ready.texture.memory_size(),
+            PictureState::Loading | PictureState::Failed => 0,
+        }
+    }
+}
+
+/// Runs in its own thread, until the app ends.
+fn load_pictures(requests: &mpsc::Receiver<Request>, results: &mpsc::Sender<LoadResult>) {
+    let mut waiting = Vec::new();
+    while let Ok(request) = requests.recv() {
+        waiting.push(request);
+
+        // The newest first: while the user scrolls, the older ones may be gone already.
+        while let Some(request) = waiting.pop() {
+            let picture = load_picture(&request);
+            let _ = results.send(LoadResult { request, picture });
+
+            waiting.extend(requests.try_iter());
+        }
+    }
+}
+
+fn load_picture(request: &Request) -> anyhow::Result<LoadedPicture> {
+    let path = find_path(&request.uri)?;
+    let bytes = fs::read(&path).with_context(|| format!("{path} cannot be read"))?;
+    let picture = image::load_from_memory(&bytes)?;
+
+    Ok(LoadedPicture {
+        natural_size: nsh_core::Size::new(
+            nsh_core::Points(picture.width() as f32),
+            nsh_core::Points(picture.height() as f32),
+        ),
+        pixels: shrink(picture, request).into_rgba8(),
+    })
+}
+
+/// An app names `assets/a.png` as `asset:/a.png`, and `asset!("a.png")` turns into
+/// `asset:/@name-of-the-app/a.png`.
+fn find_path(uri: &str) -> anyhow::Result<String> {
+    let name = uri
+        .strip_prefix("asset:")
+        .context("nsh-platform-vita only supports pictures from the assets of the app yet")?
+        .trim_start_matches('/');
+    let name = match name.strip_prefix('@') {
+        Some(rest) => rest.split_once('/').map_or(rest, |(_, name)| name),
+        None => name,
+    };
+
+    Ok(format!("{ASSETS_DIRECTORY}/{name}"))
+}
+
+/// Makes a picture as small as it can be to still fill the view. This saves memory, and the GPU
+/// does not draw it well if it is much larger.
+fn shrink(picture: image::DynamicImage, request: &Request) -> image::DynamicImage {
+    let scale_x = request.width as f32 / picture.width() as f32;
+    let scale_y = request.height as f32 / picture.height() as f32;
+    let scale = scale_x.max(scale_y);
+    if scale >= 1.0 {
+        return picture;
+    }
+
+    let width = (picture.width() as f32 * scale).round().max(1.0);
+    let height = (picture.height() as f32 * scale).round().max(1.0);
+
+    picture.thumbnail_exact(width as u32, height as u32)
+}
+
+fn create_texture(picture: LoadedPicture) -> anyhow::Result<ReadyPicture> {
+    let (width, height) = picture.pixels.dimensions();
+    let mut texture = vitakit_gxm::Texture::new(vitakit_gxm::PixelKind::Color, width, height)?;
+    let whole_texture = vitakit_gxm::TexturePart {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    texture.write(whole_texture, &picture.pixels);
+
+    Ok(ReadyPicture {
+        natural_size: picture.natural_size,
+        texture,
+    })
+}
