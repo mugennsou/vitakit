@@ -1,0 +1,11 @@
+[package]
+name = "vitakit-scene"
+version = "0.1.0"
+edition = "2024"
+description = "Cameras, models and lights for three-dimensional scenes on the PlayStation Vita"
+publish = false
+
+[dependencies]
+anyhow = "1"
+glam = "0.34"
+vitakit-gxm = { path = "../vitakit-gxm" }
