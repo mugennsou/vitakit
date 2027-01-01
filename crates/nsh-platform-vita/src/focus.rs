@@ -41,7 +41,8 @@ pub struct Focus {
     confirm_button: PadButton,
     /// The view with the focus. None if the app has no view that can be pressed.
     pub view: Option<nsh_core::NodeId>,
-    /// The user touched the screen last, so NSH does not show which view has the focus.
+    /// The user touched the screen last, so NSH does not know which view has the focus, and does not
+    /// show it.
     is_hidden: bool,
     /// The views that had the focus before, the newest last.
     earlier_views: Vec<nsh_core::NodeId>,
@@ -80,7 +81,8 @@ enum PressedWith {
 
 impl Focus {
     pub fn new(nsh: nsh_engine::EngineControl, confirm_button: PadButton) -> Self {
-        // NSH shows the focus to users who press buttons, and not to those who use a finger.
+        // NSH only shows the focus to users who press buttons. We hide it ourselves, as NSH would
+        // still show it on a text input.
         nsh.set_input_modality(platform::InputModality::Keyboard);
 
         Self {
@@ -145,9 +147,7 @@ impl Focus {
         }
 
         self.is_hidden = true;
-        self.nsh
-            .set_input_modality(platform::InputModality::Pointer);
-        self.focus_again();
+        self.show_state();
     }
 
     /// Has to be called with the events of the buttons before they do anything. Shows the focus
@@ -163,9 +163,7 @@ impl Focus {
         }
 
         self.is_hidden = false;
-        self.nsh
-            .set_input_modality(platform::InputModality::Keyboard);
-        self.focus_again();
+        self.show_state();
         self.come_to_user(&find_focusable(&views.pressable_places()));
 
         let confirm_button = self.confirm_button;
@@ -179,11 +177,10 @@ impl Focus {
         true
     }
 
-    /// NSH decides whether to show the focus when a view gets it. So the view has to lose it first.
-    fn focus_again(&self) {
+    /// Tells NSH whether the view has the focus.
+    fn show_state(&self) {
         if let Some(view) = self.view {
-            self.nsh.set_states(view, 0);
-            self.nsh.set_states(view, state::FOCUSED);
+            self.nsh.set_states(view, self.find_focus_state(view));
         }
     }
 
@@ -392,7 +389,7 @@ impl Focus {
 
         self.view = view;
         if let Some(new_view) = self.view {
-            self.nsh.set_states(new_view, state::FOCUSED);
+            self.show_state();
             self.send(new_view, nsh_core::EventKind::Focus);
         }
     }
@@ -428,7 +425,7 @@ impl Focus {
     }
 
     fn find_focus_state(&self, view: nsh_core::NodeId) -> u16 {
-        match self.view == Some(view) {
+        match self.view == Some(view) && !self.is_hidden {
             true => state::FOCUSED,
             false => 0,
         }
