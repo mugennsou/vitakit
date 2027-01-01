@@ -184,6 +184,7 @@ fn show_keyboard(gpu: &mut vitakit_gxm::Gpu) -> anyhow::Result<()> {
         kind: KeyboardKind::All,
         is_multiline: false,
         is_password: false,
+        max_length: 20,
     })?;
 
     for _ in 0..4 * 60 {

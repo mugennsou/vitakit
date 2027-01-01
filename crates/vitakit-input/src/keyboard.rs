@@ -26,6 +26,8 @@ pub struct KeyboardOptions<'a> {
     pub is_multiline: bool,
     /// Whether the characters are hidden.
     pub is_password: bool,
+    /// How long the text can get, in UTF-16 units. The system allows 2048 at most.
+    pub max_length: usize,
 }
 
 /// Which keys the keyboard has.
@@ -51,12 +53,21 @@ pub enum KeyboardState {
 pub struct Keyboard {
     /// The system writes the new text here, in UTF-16 and with a 0 at the end.
     new_text: Vec<u16>,
+    /// Nobody knows how long the system reads these two, so they stay as well.
+    _title: Vec<u16>,
+    _old_text: Vec<u16>,
+    is_multiline: bool,
 }
 
 impl Keyboard {
     /// The app has to draw with `Gpu::show_behind_dialog` while the keyboard is open. Otherwise it
     /// does not appear. Fails if another dialog of the system is open.
     pub fn open(options: &KeyboardOptions) -> anyhow::Result<Self> {
+        let old_length = options.text.encode_utf16().count();
+        anyhow::ensure!(
+            old_length <= MAX_LENGTH,
+            "the text is too long for the keyboard: {old_length}"
+        );
         configure_dialogs()?;
 
         let title = encode(options.title, MAX_TITLE_LENGTH);
@@ -78,7 +89,7 @@ impl Keyboard {
             false => SCE_IME_DIALOG_TEXTBOX_MODE_WITH_CLEAR,
         };
         settings.title = title.as_ptr();
-        settings.maxTextLength = MAX_LENGTH as u32;
+        settings.maxTextLength = options.max_length.clamp(old_length.max(1), MAX_LENGTH) as u32;
         settings.initialText = old_text.as_mut_ptr();
         settings.inputTextBuffer = new_text.as_mut_ptr();
 
@@ -86,11 +97,15 @@ impl Keyboard {
         let address = &raw const settings.commonParam as u32;
         settings.commonParam.magic = SCE_COMMON_DIALOG_MAGIC_NUMBER.wrapping_add(address);
 
-        // Copies the settings, the title and the old text, and keeps the address of the new text.
         let result = unsafe { sceImeDialogInit(&settings) };
         anyhow::ensure!(result >= 0, "sceImeDialogInit failed: {result:#010x}");
 
-        Ok(Self { new_text })
+        Ok(Self {
+            new_text,
+            _title: title,
+            _old_text: old_text,
+            is_multiline: options.is_multiline,
+        })
     }
 
     /// Asks the keyboard to close, which takes some screens. The user loses what they wrote.
@@ -109,7 +124,13 @@ impl Keyboard {
         let mut answer: SceImeDialogResult = unsafe { mem::zeroed() };
         let result = unsafe { sceImeDialogGetResult(&mut answer) };
         anyhow::ensure!(result >= 0, "sceImeDialogGetResult failed: {result:#010x}");
-        if answer.button as u32 != SCE_IME_DIALOG_BUTTON_ENTER {
+
+        // With several lines, the enter button starts a new line, and the user closes the keyboard
+        // to finish.
+        let button = answer.button as u32;
+        let is_done = button == SCE_IME_DIALOG_BUTTON_ENTER
+            || (self.is_multiline && button == SCE_IME_DIALOG_BUTTON_CLOSE);
+        if !is_done {
             return Ok(KeyboardState::Cancelled);
         }
 
