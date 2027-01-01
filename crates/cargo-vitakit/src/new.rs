@@ -1,27 +1,45 @@
-//! The `new` command: creates an app from the files in `template`.
+//! The `new` command: creates an app from the files in a directory of `templates`.
 
 use std::{fs, path, process};
 
 use anyhow::Context as _;
 
-/// Not called `Cargo.toml`, as Cargo leaves directories with that file out when it publishes
-/// a package.
-const TEMPLATE_MANIFEST: &str = include_str!("../template/manifest.toml");
-const TEMPLATE_CODE: &str = include_str!("../template/main.rs");
+struct Template {
+    /// Its file is not called `Cargo.toml`, as Cargo leaves directories with that file out when it
+    /// publishes a package.
+    manifest: &'static str,
+    code: &'static str,
+}
 
-pub fn create_app(directory: &path::Path) -> anyhow::Result<()> {
+const DEMO_TEMPLATE: Template = Template {
+    manifest: include_str!("../templates/demo/manifest.toml"),
+    code: include_str!("../templates/demo/main.rs"),
+};
+
+const NSH_TEMPLATE: Template = Template {
+    manifest: include_str!("../templates/nsh/manifest.toml"),
+    code: include_str!("../templates/nsh/main.rs"),
+};
+
+pub fn create_app(directory: &path::Path, with_nsh: bool) -> anyhow::Result<()> {
     create_cargo_package(directory)?;
 
     let name = directory
         .file_name()
         .and_then(|name| name.to_str())
         .context("the directory has no name")?;
-    let manifest = TEMPLATE_MANIFEST
+    let template = if with_nsh {
+        NSH_TEMPLATE
+    } else {
+        DEMO_TEMPLATE
+    };
+    let manifest = template
+        .manifest
         .replace("{name}", name)
         .replace("{title_id}", &random_title_id());
 
     fs::write(directory.join("Cargo.toml"), manifest)?;
-    fs::write(directory.join("src/main.rs"), TEMPLATE_CODE)?;
+    fs::write(directory.join("src/main.rs"), template.code)?;
 
     println!(
         "Created {name}. To run it:\n\n    cargo vitakit run {}",

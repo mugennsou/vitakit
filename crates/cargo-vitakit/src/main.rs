@@ -23,6 +23,10 @@ enum VitakitCommand {
     New {
         /// The directory to create. Its name becomes the name of the app
         directory: path::PathBuf,
+
+        /// Create an app with a user interface made with NSH
+        #[arg(long)]
+        nsh: bool,
     },
 
     /// Build an app into a .vpk
@@ -48,7 +52,7 @@ fn main() -> anyhow::Result<()> {
     let CargoCommand::Vitakit(command) = CargoCommand::parse();
 
     match command {
-        VitakitCommand::New { directory } => new::create_app(&directory),
+        VitakitCommand::New { directory, nsh } => new::create_app(&directory, nsh),
         VitakitCommand::Build { directory } => build::build_app(&directory).map(drop),
         VitakitCommand::Run { directory, usb } => run::run_app(&directory, usb),
     }
