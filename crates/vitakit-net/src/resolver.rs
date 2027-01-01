@@ -30,6 +30,7 @@ impl Resolver for VitaResolver {
         // Without Wi-Fi, the system would say that the server does not exist.
         if !wifi::wait_until_connected() {
             let error = io::Error::new(io::ErrorKind::NetworkDown, "Wi-Fi is not connected");
+
             return Err(error.into());
         }
 

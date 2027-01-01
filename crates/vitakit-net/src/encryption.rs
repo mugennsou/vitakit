@@ -11,8 +11,8 @@ pub fn create_config() -> tls::TlsConfig {
         reason = "it only lacks protection against future quantum computers"
     )]
     let mut provider = ring::default_provider();
-    // The server and the app use the first way to encrypt that both know. The Vita's processor is
-    // fastest with ChaCha20, as it has no instructions for AES.
+    // Many servers use the first way to encrypt that they know too. The Vita's processor is fastest
+    // with ChaCha20, as it has no instructions for AES.
     provider
         .cipher_suites
         .sort_by_key(|suite| !is_chacha20(suite.suite()));

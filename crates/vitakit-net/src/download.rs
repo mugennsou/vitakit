@@ -14,7 +14,8 @@ use vitasdk_sys::*;
 
 use crate::partial_file::PartialFile;
 
-/// How often to try again in a row without getting any further. That takes about a minute.
+/// How often to try again in a row without getting any further. That takes more than a
+/// minute, and longer without Wi-Fi.
 const MAX_FAILURES: u32 = 10;
 
 /// The time before the next try doubles each time, up to this.
@@ -156,7 +157,7 @@ impl Download {
                 .header("if-range", &start.version);
         }
         let response = match request.call() {
-            // The server has nothing after what is there, so that cannot be right.
+            // The server has nothing after what is there. The file may be complete, or wrong.
             Err(ureq::Error::StatusCode(416)) if start.is_some() => {
                 file.remove()?;
 
@@ -165,14 +166,18 @@ impl Download {
             response => response?,
         };
 
+        // Some servers compress the file anyway, and ureq unpacks it. The size is unknown then, and
+        // what is there does not say where to go on.
+        let rest = response.body().content_length();
+        let version = rest.and_then(|_| find_version(&response));
+
         // Any other status means that the server sends the whole file.
         let (output, size) = match start {
             Some(start) if response.status() == http::StatusCode::PARTIAL_CONTENT => {
                 (file.append()?, start.size)
             }
-            _ => (file.create(&self.url, find_version(&response))?, 0),
+            _ => (file.create(&self.url, version)?, 0),
         };
-        let rest = response.body().content_length();
         status.start(size, rest.map(|rest| size + rest));
 
         copy(response.into_body(), output, status)
