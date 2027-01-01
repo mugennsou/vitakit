@@ -48,8 +48,8 @@ struct Press {
 /// A press of a button that was held for a while. It is known by now whether it is a long one.
 struct EndedPress {
     press: Press,
-    /// The user did not see the focus when the button went down.
-    was_focus_hidden: bool,
+    /// The user had scrolled away from the focus when the button went down.
+    was_focus_away: bool,
 }
 
 /// A button that does something at the moment.
@@ -191,8 +191,8 @@ struct HeldButton {
     started: time::Instant,
     /// The views that could hear the button when it went down.
     listening_views: Vec<nsh_core::NodeId>,
-    /// The user did not see the focus when the button went down.
-    was_focus_hidden: bool,
+    /// The user had scrolled away from the focus when the button went down.
+    was_focus_away: bool,
     /// The press was a long one, or does not count. Nothing happens until the user lets go.
     is_over: bool,
 }
@@ -214,13 +214,13 @@ impl Buttons {
     /// Has to be called for each screen, after NSH has run the code of the app. Takes the events
     /// that views may use, and adds those that the views asked last did not use.
     ///
-    /// If the focus was hidden until now, the user did not see which view has it. Then only the page
-    /// or the dialog may use a button.
+    /// If the user had scrolled away from the focus until now, another view may have got it, which the
+    /// user did not choose. Then only the page or the dialog may use a button.
     pub fn update(
         &mut self,
         mut pad_events: Vec<PadEvent>,
         focus: &Focus,
-        was_focus_hidden: bool,
+        was_focus_away: bool,
         views: &Views,
     ) -> Vec<PadEvent> {
         let unused_presses = SHARED.with_borrow_mut(Shared::finish);
@@ -233,13 +233,13 @@ impl Buttons {
         let listening_views = views.find_listening_views(focus.view);
         self.check_held_buttons(focus, &listening_views);
         if !focus.is_holding_view() {
-            self.hold_buttons(&mut pad_events, &listening_views, was_focus_hidden);
+            self.hold_buttons(&mut pad_events, &listening_views, was_focus_away);
         }
         let ended_presses = self.end_held_presses(&mut pad_events);
 
-        let was_focus_hidden =
-            was_focus_hidden || ended_presses.iter().any(|ended| ended.was_focus_hidden);
-        let pressed_views = match was_focus_hidden {
+        let was_focus_away =
+            was_focus_away || ended_presses.iter().any(|ended| ended.was_focus_away);
+        let pressed_views = match was_focus_away {
             true => views.find_listening_views(None),
             false => listening_views.clone(),
         };
@@ -276,7 +276,7 @@ impl Buttons {
         &mut self,
         pad_events: &mut Vec<PadEvent>,
         listening_views: &[nsh_core::NodeId],
-        was_focus_hidden: bool,
+        was_focus_away: bool,
     ) {
         pad_events.retain(|event| match event {
             PadEvent::Pressed(button)
@@ -286,7 +286,7 @@ impl Buttons {
                     button: *button,
                     started: time::Instant::now(),
                     listening_views: listening_views.to_vec(),
-                    was_focus_hidden,
+                    was_focus_away,
                     is_over: false,
                 });
 
@@ -348,7 +348,7 @@ impl HeldButton {
                 button: self.button,
                 is_long,
             },
-            was_focus_hidden: self.was_focus_hidden,
+            was_focus_away: self.was_focus_away,
         }
     }
 }

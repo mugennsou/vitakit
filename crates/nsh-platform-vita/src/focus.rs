@@ -151,7 +151,8 @@ impl Focus {
     /// Has to be called with the events of the buttons before they do anything. If the user pressed
     /// one but did not see the focus, this shows it again, or brings it to where the user has
     /// scrolled. The first press of an arrow button or the confirm button only does that, so this
-    /// takes out its event. Returns whether the user did not see the focus until now.
+    /// takes out its event. All other buttons work right away, as on Android. Returns whether the
+    /// user had scrolled away from the focus.
     pub fn show_again(
         &mut self,
         pad_events: &mut Vec<PadEvent>,
@@ -193,7 +194,7 @@ impl Focus {
             PadEvent::Released(_) => true,
         });
 
-        true
+        visible_view.is_some()
     }
 
     /// A view for the focus where the user is now, if the user has scrolled away from it.

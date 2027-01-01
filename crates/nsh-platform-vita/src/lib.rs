@@ -195,13 +195,13 @@ fn let_app_use_buttons(
 ) -> Vec<PadEvent> {
     let mut app_events = buttons::take_app_events();
 
-    // The user has to see the focus before the buttons do something with it.
-    let was_away = focus.show_again_for_app(&mut app_events, views, scrolling);
-    let was_hidden = focus.show_again(&mut pad_events, views, scrolling);
+    // The user has to see the focus before the buttons move it or press the view that has it.
+    let was_away_for_app = focus.show_again_for_app(&mut app_events, views, scrolling);
+    let was_away = focus.show_again(&mut pad_events, views, scrolling);
 
     pad_events.extend(app_events);
 
-    buttons.update(pad_events, focus, was_away || was_hidden, views)
+    buttons.update(pad_events, focus, was_away_for_app || was_away, views)
 }
 
 fn engine_config(
