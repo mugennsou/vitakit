@@ -1,9 +1,31 @@
 //! Reads the settings that the user chose for the whole system.
 
-use std::{mem, sync::OnceLock};
+use std::{ffi::CStr, mem, sync::OnceLock};
 
 use anyhow::Context as _;
 use vitasdk_sys::*;
+
+/// The name that the user has on this Vita.
+pub fn read_user_name() -> anyhow::Result<String> {
+    start()?;
+
+    let mut name = [0u8; SCE_SYSTEM_PARAM_USERNAME_MAXSIZE as usize];
+    let result = unsafe {
+        sceAppUtilSystemParamGetString(
+            SCE_SYSTEM_PARAM_ID_USERNAME,
+            name.as_mut_ptr().cast(),
+            SCE_SYSTEM_PARAM_USERNAME_MAXSIZE,
+        )
+    };
+    anyhow::ensure!(
+        result >= 0,
+        "sceAppUtilSystemParamGetString failed: {result:#010x}"
+    );
+
+    let name = CStr::from_bytes_until_nul(&name).context("the user name has no end")?;
+
+    Ok(name.to_string_lossy().into_owned())
+}
 
 /// `id` is one of `SCE_SYSTEM_PARAM_ID_…`.
 pub fn read(id: SceSystemParamId) -> anyhow::Result<u32> {
