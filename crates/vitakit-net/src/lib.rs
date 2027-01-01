@@ -1,8 +1,10 @@
-//! Makes HTTPS requests on the PlayStation Vita.
+//! Makes HTTPS requests on the PlayStation Vita, and downloads files to its memory card.
 //!
 //! The package ureq does nearly everything. This one only adds what is different on the Vita.
 
+mod download;
 mod encryption;
+mod partial_file;
 mod resolver;
 mod wifi;
 
@@ -12,6 +14,7 @@ use std::time;
 pub use ureq;
 use ureq::{config::Config, unversioned::transport::DefaultConnector};
 
+pub use crate::download::{Download, Progress, RunningDownload};
 use crate::resolver::VitaResolver;
 
 /// How long a server can take to accept a connection.

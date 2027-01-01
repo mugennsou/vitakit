@@ -2248,7 +2248,9 @@ dependencies = [
 name = "vitakit-net"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "rustls",
+ "sha2",
  "ureq",
  "vitasdk-sys",
 ]
