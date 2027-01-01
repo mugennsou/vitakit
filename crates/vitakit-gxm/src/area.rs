@@ -40,11 +40,21 @@ impl Area {
         }
     }
 
+    fn contains(&self, [x, y, _]: [f32; 3]) -> bool {
+        x >= self.x && x <= self.right() && y >= self.y && y <= self.bottom()
+    }
+
     /// Cuts off what is outside of the area. Takes the corners of pieces, four for each, and
     /// returns them in the same way.
     pub fn cut(&self, vertices: &[Vertex]) -> Vec<Vertex> {
         let mut pieces = Vec::new();
         for piece in vertices.chunks(CORNERS_PER_PIECE) {
+            // That is so for nearly all pieces, and cutting takes the Vita much longer.
+            if piece.iter().all(|corner| self.contains(corner.position)) {
+                pieces.extend(piece);
+                continue;
+            }
+
             let mut corners = piece.to_vec();
             corners = cut_side(corners, |[x, _, _]| x - self.x);
             corners = cut_side(corners, |[x, _, _]| self.right() - x);
