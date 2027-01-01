@@ -22,7 +22,8 @@ static SOURCES: Mutex<Vec<Source>> = Mutex::new(Vec::new());
 /// ```
 ///
 /// The code gets the address without the prefix, and returns the content of a JPEG or PNG file. If it
-/// returns `None`, there is no such picture, and the view stays empty. An error is logged too.
+/// returns `None`, there is no such picture, and the view stays empty. An error is logged too. In both
+/// cases, `on_error` of the view runs.
 ///
 /// It runs in the thread that loads pictures, one at a time, so it may take a while.
 pub fn provide_pictures(

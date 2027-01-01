@@ -8,6 +8,7 @@ use std::{collections, fs, io, sync::Arc, sync::mpsc, thread};
 
 use anyhow::Context as _;
 use image::ImageDecoder as _;
+use nsh_core::element;
 use vitakit_net::ureq;
 
 use crate::{app_pictures, network};
@@ -72,8 +73,8 @@ struct Picture {
 
 enum PictureState {
     Loading,
-    /// There is no such picture, or it cannot be shown.
-    Missing,
+    /// There is no such picture, or it cannot be shown. Holds the reason.
+    Missing(String),
     Ready(ReadyPicture),
 }
 
@@ -143,6 +144,38 @@ impl Pictures {
         })
     }
 
+    /// What to tell the app about the picture for a view of this size. None while it loads.
+    pub fn find_event(
+        &self,
+        uri: &Arc<str>,
+        resize_mode: nsh_core::ResizeMode,
+        width: f32,
+        height: f32,
+    ) -> Option<(nsh_core::EventKind, nsh_core::EventPayload)> {
+        let request = Request::new(uri, resize_mode, width, height);
+
+        match &self.pictures.get(&request)?.state {
+            PictureState::Loading => None,
+            PictureState::Missing(reason) => Some((
+                nsh_core::EventKind::Error,
+                nsh_core::EventPayload::Error {
+                    message: reason.clone(),
+                },
+            )),
+            PictureState::Ready(ready) => {
+                let size = nsh_core::Size::new(
+                    element::DevicePixels(ready.natural_size.width.0 as i32),
+                    element::DevicePixels(ready.natural_size.height.0 as i32),
+                );
+
+                Some((
+                    nsh_core::EventKind::Load,
+                    nsh_core::EventPayload::Image(size),
+                ))
+            }
+        }
+    }
+
     /// Has to be called for each screen. Hands pictures that were loaded to the GPU, and lets the
     /// next ones load. Returns whether there are new pictures.
     pub fn receive(&mut self, gpu: &vitakit_gxm::Gpu) -> anyhow::Result<bool> {
@@ -154,7 +187,7 @@ impl Pictures {
                 let state = create_state(result.picture).unwrap_or_else(|error| {
                     log::error!("{} cannot be shown: {error:#}", result.request.uri);
 
-                    PictureState::Missing
+                    PictureState::Missing(format!("{error:#}"))
                 });
                 if let Some(picture) = self.pictures.get_mut(&result.request) {
                     picture.state = state;
@@ -218,7 +251,7 @@ impl Picture {
     fn ready(&self) -> Option<&ReadyPicture> {
         match &self.state {
             PictureState::Ready(ready) => Some(ready),
-            PictureState::Loading | PictureState::Missing => None,
+            PictureState::Loading | PictureState::Missing(_) => None,
         }
     }
 
@@ -377,7 +410,7 @@ fn shrink(picture: image::DynamicImage, request: &Request) -> image::DynamicImag
 fn create_state(picture: anyhow::Result<Option<LoadedPicture>>) -> anyhow::Result<PictureState> {
     let state = match picture? {
         Some(picture) => PictureState::Ready(create_texture(picture)?),
-        None => PictureState::Missing,
+        None => PictureState::Missing("the app has no such picture".to_string()),
     };
 
     Ok(state)

@@ -93,6 +93,8 @@ struct Image {
     resize_mode: nsh_core::ResizeMode,
     /// Which part is shown if not all of it is, such as the middle.
     position: nsh_core::ObjectPosition,
+    /// Whether the app knows already that the picture is there, or that it never will be.
+    is_reported: bool,
 }
 
 #[derive(Default)]
@@ -240,7 +242,11 @@ impl Views {
                 resize_mode,
                 options,
             } if are_supported_options(&options) => {
-                self.view(id)?.image = source.map(|source| Image {
+                let view = self.view(id)?;
+                let old_image = view.image.take();
+                view.image = source.map(|source| Image {
+                    is_reported: old_image
+                        .is_some_and(|old| old.is_reported && old.uri == source.uri),
                     uri: source.uri,
                     resize_mode,
                     position: options.position,
@@ -662,13 +668,18 @@ fn is_supported(style: &nsh_core::ViewStyle) -> bool {
     *style == supported_part && has_supported_effects && has_solid_borders
 }
 
-/// Whether an app only wants to know about events that `buttons` and `focus` send.
+/// Whether an app only wants to know about events that we send.
 fn are_supported(events: nsh_core::EventMask, kind: nsh_core::ViewKind) -> bool {
     let mut other_events = events;
     other_events.set(buttons::QUESTION, false);
     // These never come while the view cannot be pressed, such as when the app disables it.
     other_events.set(nsh_core::EventKind::Focus, false);
     other_events.set(nsh_core::EventKind::Blur, false);
+    if kind == nsh_core::ViewKind::Image {
+        // `views/drawing.rs` sends these.
+        other_events.set(nsh_core::EventKind::Load, false);
+        other_events.set(nsh_core::EventKind::Error, false);
+    }
     if other_events.is_empty() {
         return true;
     }

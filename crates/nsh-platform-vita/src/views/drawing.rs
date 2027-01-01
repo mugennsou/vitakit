@@ -15,6 +15,7 @@ impl Views {
         });
 
         self.prepare_pictures(&layers)?;
+        self.report_pictures(&layers);
 
         let mut shapes = Vec::new();
         for layer in &layers {
@@ -48,6 +49,30 @@ impl Views {
         }
 
         Ok(())
+    }
+
+    /// Tells the app once for each view whether its picture is there.
+    fn report_pictures(&mut self, layers: &[Layer]) {
+        for layer in layers {
+            let Layer::View(place) = layer else {
+                continue;
+            };
+            let view = self.views.get_mut(&place.id);
+            let Some(image) = view.and_then(|view| view.image.as_mut()) else {
+                continue;
+            };
+            if image.is_reported {
+                continue;
+            }
+
+            let event =
+                self.pictures
+                    .find_event(&image.uri, image.resize_mode, place.width, place.height);
+            if let Some((kind, payload)) = event {
+                self.nsh.dispatch_event(place.id, kind, payload);
+                image.is_reported = true;
+            }
+        }
     }
 
     /// A view without its children.
