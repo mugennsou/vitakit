@@ -8,6 +8,8 @@ mod wifi;
 
 use std::time;
 
+/// For the types of requests and answers. Apps do not have to find out which version fits.
+pub use ureq;
 use ureq::{config::Config, unversioned::transport::DefaultConnector};
 
 use crate::resolver::VitaResolver;
