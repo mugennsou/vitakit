@@ -905,6 +905,7 @@ dependencies = [
  "nsh-base",
  "nsh-core",
  "nsh-platform-vita",
+ "vitakit-log",
  "vitakit-system",
 ]
 
@@ -1482,7 +1483,6 @@ dependencies = [
  "vitakit-fonts",
  "vitakit-gxm",
  "vitakit-input",
- "vitakit-log",
  "vitakit-net",
  "vitakit-system",
 ]

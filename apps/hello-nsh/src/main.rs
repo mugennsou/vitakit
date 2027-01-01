@@ -9,6 +9,9 @@ const TEXT_COLOR: u32 = 0xcdd6f4;
 const BUTTON_COLOR: u32 = 0x45475a;
 
 fn main() -> anyhow::Result<()> {
+    // Shows what the app logs in the terminal, keeps it in a file, and also logs why it crashed.
+    vitakit_log::start();
+
     nsh_platform_vita::run_app(element::Root::of::<HelloNsh>())
 }
 

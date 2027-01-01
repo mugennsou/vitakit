@@ -3,6 +3,9 @@
 use nsh_core::{element, prelude::*};
 
 fn main() -> anyhow::Result<()> {
+    // Shows what the app logs in the terminal, keeps it in a file, and also logs why it crashed.
+    vitakit_log::start();
+
     nsh_platform_vita::run_app(element::Root::of::<App>())
 }
 

@@ -56,9 +56,10 @@ const DRAWINGS_PER_CHANGE: u32 = 60;
 static CONFIRM_BUTTON: OnceLock<PadButton> = OnceLock::new();
 
 /// Runs an app until the user closes it.
+///
+/// Problems are written with the crate `log`. To see them, and what the app itself logs, call
+/// `vitakit_log::start()` first in `main`.
 pub fn run_app(root: element::Root) -> anyhow::Result<()> {
-    vitakit_log::start();
-
     run_main_loop(root).inspect_err(|error| log::error!("{error:#}"))
 }
 
