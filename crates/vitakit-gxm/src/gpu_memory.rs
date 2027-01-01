@@ -16,8 +16,9 @@ pub enum MemoryKind {
     FragmentCode,
 }
 
-/// A block of memory. It is not freed before the app ends, as the GPU uses it until then.
+/// A block of memory. It stays until [`Self::free`] is called or the app ends.
 pub struct GpuMemory {
+    block: SceUID,
     pub address: *mut ffi::c_void,
     pub size: u32,
     /// Where the GPU finds shader code. It is 0 for the other kinds.
@@ -35,9 +36,10 @@ impl GpuMemory {
 
         let mut address = ptr::null_mut();
         let mut code_offset = 0;
+        let block;
         unsafe {
             let name = c"vitakit-gxm".as_ptr();
-            let block = sceKernelAllocMemBlock(name, block_type, size, ptr::null_mut());
+            block = sceKernelAllocMemBlock(name, block_type, size, ptr::null_mut());
             crate::check("sceKernelAllocMemBlock", block)?;
             crate::check(
                 "sceKernelGetMemBlockBase",
@@ -58,6 +60,7 @@ impl GpuMemory {
         }
 
         Ok(Self {
+            block,
             address,
             size,
             code_offset,
@@ -78,5 +81,16 @@ impl GpuMemory {
             let target = self.address.byte_add(start);
             ptr::copy_nonoverlapping(values.as_ptr(), target.cast(), values.len());
         }
+    }
+
+    /// Gives the memory back. It must not hold shader code, and the GPU must not use it anymore.
+    pub fn free(self) -> anyhow::Result<()> {
+        crate::check("sceGxmUnmapMemory", unsafe {
+            sceGxmUnmapMemory(self.address)
+        })?;
+
+        crate::check("sceKernelFreeMemBlock", unsafe {
+            sceKernelFreeMemBlock(self.block)
+        })
     }
 }

@@ -33,29 +33,38 @@ struct EdgePoint {
 impl Rectangle {
     /// Lists the corners of the pieces, four for each.
     pub fn create_vertices(&self) -> Vec<Vertex> {
-        if self.corner_radii != [0.0; 4] {
-            return self.create_round_vertices();
+        if self.corner_radii == [0.0; 4] {
+            return self.create_sharp_vertices().to_vec();
         }
 
-        let right = self.x + self.width;
-        let bottom = self.y + self.height;
-
-        // Clockwise from the top left.
-        vec![
-            colored([self.x, self.y], self.color),
-            colored([right, self.y], self.color),
-            colored([right, bottom], self.color),
-            colored([self.x, bottom], self.color),
-        ]
-    }
-
-    fn create_round_vertices(&self) -> Vec<Vertex> {
         let edge = self.find_edge();
 
         let mut vertices = self.fill_inside(&edge);
         vertices.extend(self.draw_band(&edge));
 
         vertices
+    }
+
+    /// The same without the band that fades out. Round corners look a bit like stairs then.
+    pub fn create_vertices_without_band(&self) -> Vec<Vertex> {
+        if self.corner_radii == [0.0; 4] {
+            return self.create_sharp_vertices().to_vec();
+        }
+
+        self.fill_inside(&self.find_edge())
+    }
+
+    fn create_sharp_vertices(&self) -> [Vertex; 4] {
+        let right = self.x + self.width;
+        let bottom = self.y + self.height;
+
+        // Clockwise from the top left.
+        [
+            colored([self.x, self.y], self.color),
+            colored([right, self.y], self.color),
+            colored([right, bottom], self.color),
+            colored([self.x, bottom], self.color),
+        ]
     }
 
     /// Follows the edge clockwise, from the lower end of the top left corner.

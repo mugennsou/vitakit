@@ -91,14 +91,14 @@ impl GlyphPictures {
                 continue;
             };
 
-            images.push(vitakit_gxm::Shape::Image(vitakit_gxm::Image {
-                // Images are only sharp at whole pixels.
-                x: x.round() + (glyph.x + place.x) as f32,
-                y: y.round() + (glyph.y + place.y) as f32,
-                texture: &self.textures[place.texture_index].texture,
-                part: place.part,
-                color: text.color,
-            }));
+            // Images are only sharp at whole pixels.
+            let glyph_x = x.round() + (glyph.x + place.x) as f32;
+            let glyph_y = y.round() + (glyph.y + place.y) as f32;
+            let texture = &self.textures[place.texture_index].texture;
+
+            images.push(vitakit_gxm::Shape::Image(vitakit_gxm::Image::new(
+                glyph_x, glyph_y, texture, place.part, text.color,
+            )));
         }
 
         images
@@ -193,7 +193,11 @@ impl GlyphTexture {
         let size = etagere::size2(TEXTURE_SIZE as i32, TEXTURE_SIZE as i32);
 
         Ok(Self {
-            texture: vitakit_gxm::Texture::new(TEXTURE_SIZE, TEXTURE_SIZE)?,
+            texture: vitakit_gxm::Texture::new(
+                vitakit_gxm::PixelKind::Strength,
+                TEXTURE_SIZE,
+                TEXTURE_SIZE,
+            )?,
             free_parts: etagere::AtlasAllocator::new(size),
         })
     }

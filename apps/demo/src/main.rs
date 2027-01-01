@@ -1,7 +1,7 @@
 //! Logs what the user presses and touches, and shows the end of the log on the screen.
 
 use vitakit_fonts::Fonts;
-use vitakit_gxm::{Gpu, Image, Shape, Texture, TexturePart};
+use vitakit_gxm::{Gpu, Image, PixelKind, Shape, Texture, TexturePart};
 use vitakit_input::{Pad, PadEvent, TouchEvent, TouchScreen};
 
 const FONT_SIZE: f32 = 24.0;
@@ -24,7 +24,7 @@ fn main() -> anyhow::Result<()> {
     let mut pad = Pad::new()?;
     let mut touch_screen = TouchScreen::new()?;
     let mut fonts = Fonts::new();
-    let mut texture = Texture::new(TEXT_AREA.width, TEXT_AREA.height)?;
+    let mut texture = Texture::new(PixelKind::Strength, TEXT_AREA.width, TEXT_AREA.height)?;
 
     log::info!("press a button or touch the screen");
     let mut shown_text = String::new();
@@ -50,12 +50,8 @@ fn main() -> anyhow::Result<()> {
             shown_text = text;
         }
 
-        gpu.show(&[Shape::Image(Image {
-            x: 40.0,
-            y: 40.0,
-            texture: &texture,
-            part: TEXT_AREA,
-            color: [255, 255, 255, 255],
-        })])?;
+        let white = [255; 4];
+        let image = Image::new(40.0, 40.0, &texture, TEXT_AREA, white);
+        gpu.show(&[Shape::Image(image)])?;
     }
 }

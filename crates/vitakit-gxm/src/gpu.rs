@@ -3,8 +3,8 @@
 use vitasdk_sys::*;
 
 use crate::{
-    Shape, context::Context, frame::Frame, gpu_memory::GpuMemory, setup, setup::RenderTarget,
-    shader::Shaders, triangles, triangles::Paint, triangles::Triangles,
+    Shape, Texture, context::Context, frame::Frame, gpu_memory::GpuMemory, setup,
+    setup::RenderTarget, shader::Shaders, triangles, triangles::Paint, triangles::Triangles,
 };
 
 /// One frame is on the screen, one waits for its turn and one is drawn.
@@ -86,6 +86,13 @@ impl Gpu {
         crate::check("sceDisplayWaitVblankStart", unsafe {
             sceDisplayWaitVblankStart()
         })
+    }
+
+    /// Gives back the memory of a texture that is not needed anymore.
+    pub fn free_texture(&self, texture: Texture) -> anyhow::Result<()> {
+        self.wait_until_drawn()?;
+
+        texture.free()
     }
 
     /// Waits until the GPU has drawn all pictures, so that textures can be written.
