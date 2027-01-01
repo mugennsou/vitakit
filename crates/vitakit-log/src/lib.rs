@@ -17,6 +17,8 @@ use std::{
 
 use crate::output::Output;
 
+pub use crate::system::read_title_id;
+
 pub struct Log {
     /// The name of the app's program, as Rust writes it in code.
     app_crate: String,
