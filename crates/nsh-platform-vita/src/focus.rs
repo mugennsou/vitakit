@@ -4,10 +4,22 @@
 //! The chosen view has the "focus". We only tell NSH which view that is and when it is pressed.
 //! NSH changes how the view looks, and runs the code that the app has for a press.
 
+use std::time;
+
 use nsh_core::{platform, tailwind::state};
 use vitakit_input::{PadButton, PadEvent, TouchEvent};
 
 use crate::views::{Place, Views};
+
+/// How many screens a finger has to stay on content that can scroll until it presses. Before that,
+/// it can still be about to scroll.
+const SCREENS_BEFORE_PRESS: u32 = 8;
+
+/// How long a press is shown at least. A short touch would not be seen otherwise.
+const SHOWN_PRESS: time::Duration = time::Duration::from_millis(80);
+
+/// How far an arrow button scrolls if there is no view to go to, in pixels.
+const SCROLL_DISTANCE: f32 = 200.0;
 
 /// A view that is not straight ahead counts as farther away, by this many times the distance
 /// to the side.
@@ -25,6 +37,13 @@ pub struct Focus {
     view: Option<nsh_core::NodeId>,
     /// What holds the view down at the moment.
     pressed_with: Option<PressedWith>,
+    /// A finger that does not press yet.
+    waiting_finger: Option<WaitingFinger>,
+}
+
+struct WaitingFinger {
+    view: nsh_core::NodeId,
+    screens_left: u32,
 }
 
 /// While one of them holds a view down, the other does nothing.
@@ -44,6 +63,7 @@ impl Focus {
             confirm_button,
             view: None,
             pressed_with: None,
+            waiting_finger: None,
         }
     }
 
@@ -52,14 +72,15 @@ impl Focus {
         &mut self,
         pad_events: &[PadEvent],
         touch_event: Option<TouchEvent>,
-        views: &Views,
+        views: &mut Views,
     ) {
         let places = views.pressable_places();
         self.check_view(&places);
+        self.wait_for_press();
 
         for event in pad_events {
             match event {
-                PadEvent::Pressed(button) => self.press_button(*button, &places),
+                PadEvent::Pressed(button) => self.press_button(*button, &places, views),
                 PadEvent::Released(button) if *button == self.confirm_button => {
                     self.release(PressedWith::ConfirmButton);
                 }
@@ -68,10 +89,21 @@ impl Focus {
         }
 
         match touch_event {
-            Some(TouchEvent::Pressed { x, y }) => self.touch(views.find_touched(x, y)),
+            Some(TouchEvent::Pressed { x, y }) => self.touch(views.find_front_place(x, y)),
             Some(TouchEvent::Moved { x, y }) => self.check_finger(x, y, &places),
-            Some(TouchEvent::Released) => self.release(PressedWith::Finger),
+            Some(TouchEvent::Released) => {
+                self.stop_waiting();
+                self.release(PressedWith::Finger);
+            }
             None => {}
+        }
+    }
+
+    /// Has to be called when the finger turns out to scroll.
+    pub fn cancel_touch(&mut self) {
+        self.waiting_finger = None;
+        if self.pressed_with == Some(PressedWith::Finger) {
+            self.end_press();
         }
     }
 
@@ -84,7 +116,7 @@ impl Focus {
         }
     }
 
-    fn press_button(&mut self, button: PadButton, places: &[Place]) {
+    fn press_button(&mut self, button: PadButton, places: &[Place], views: &mut Views) {
         // The view that is held down keeps the focus until it is released.
         if self.pressed_with.is_some() {
             return;
@@ -93,24 +125,54 @@ impl Focus {
             .set_input_modality(platform::InputModality::Keyboard);
 
         match button {
-            PadButton::Up => self.move_to(0.0, -1.0, places),
-            PadButton::Down => self.move_to(0.0, 1.0, places),
-            PadButton::Left => self.move_to(-1.0, 0.0, places),
-            PadButton::Right => self.move_to(1.0, 0.0, places),
+            PadButton::Up => self.move_to(0.0, -1.0, places, views),
+            PadButton::Down => self.move_to(0.0, 1.0, places, views),
+            PadButton::Left => self.move_to(-1.0, 0.0, places, views),
+            PadButton::Right => self.move_to(1.0, 0.0, places, views),
             _ if button == self.confirm_button => self.press(PressedWith::ConfirmButton),
             _ => {}
         }
     }
 
-    /// Gives the focus to the view under the finger, and presses it.
-    fn touch(&mut self, touched_view: Option<nsh_core::NodeId>) {
+    fn touch(&mut self, touched_place: Option<Place>) {
         if self.pressed_with.is_some() {
             return;
         }
-        let Some(view) = touched_view else {
+        let Some(place) = touched_place else {
+            return;
+        };
+        let Some(view) = place.pressed_view else {
             return;
         };
 
+        if place.scroll_view.is_some() {
+            self.waiting_finger = Some(WaitingFinger {
+                view,
+                screens_left: SCREENS_BEFORE_PRESS,
+            });
+        } else {
+            self.press_with_finger(view);
+        }
+    }
+
+    fn wait_for_press(&mut self) {
+        if let Some(finger) = &mut self.waiting_finger {
+            finger.screens_left -= 1;
+            if finger.screens_left == 0 {
+                self.stop_waiting();
+            }
+        }
+    }
+
+    /// Lets the finger press now, if it was waiting for that.
+    fn stop_waiting(&mut self) {
+        if let Some(finger) = self.waiting_finger.take() {
+            self.press_with_finger(finger.view);
+        }
+    }
+
+    /// Gives the focus to a view and presses it.
+    fn press_with_finger(&mut self, view: nsh_core::NodeId) {
         self.nsh
             .set_input_modality(platform::InputModality::Pointer);
 
@@ -135,25 +197,21 @@ impl Focus {
         }
     }
 
-    /// Moves the focus to the closest view in a direction, if there is one.
-    fn move_to(&mut self, direction_x: f32, direction_y: f32, places: &[Place]) {
-        let Some(from) = places.iter().find(|place| Some(place.id) == self.view) else {
-            return;
+    /// Moves the focus to the closest view in a direction, and scrolls there. If there is none,
+    /// only scrolls, so that the user can read on.
+    fn move_to(&mut self, direction_x: f32, direction_y: f32, places: &[Place], views: &mut Views) {
+        let focused_place = places.iter().find(|place| Some(place.id) == self.view);
+        let next_place = match focused_place {
+            Some(from) if from.is_visible() => find_closest(from, places, direction_x, direction_y),
+            // The user has scrolled away from the focus, so it comes to where the user is now.
+            _ => places.iter().find(|place| place.is_visible()),
         };
 
-        let mut closest = None;
-        let mut closest_distance = f32::INFINITY;
-        for place in places {
-            if let Some(distance) = find_distance(from, place, direction_x, direction_y)
-                && distance < closest_distance
-            {
-                closest = Some(place.id);
-                closest_distance = distance;
-            }
-        }
-
-        if closest.is_some() {
-            self.set_view(closest);
+        if let Some(place) = next_place {
+            self.set_view(Some(place.id));
+            views.scroll_into_view(place);
+        } else {
+            scroll_middle(direction_y * SCROLL_DISTANCE, views);
         }
     }
 
@@ -197,7 +255,8 @@ impl Focus {
             && self.pressed_with.is_some()
         {
             self.pressed_with = None;
-            self.nsh.set_states(view, state::FOCUSED);
+            self.nsh
+                .release_states_after(view, state::FOCUSED, SHOWN_PRESS);
             self.send(nsh_core::EventKind::PressUp);
         }
     }
@@ -211,8 +270,40 @@ impl Focus {
     }
 }
 
+fn find_closest<'a>(
+    from: &Place,
+    places: &'a [Place],
+    direction_x: f32,
+    direction_y: f32,
+) -> Option<&'a Place> {
+    let mut closest = None;
+    let mut closest_distance = f32::INFINITY;
+    for place in places {
+        if let Some(distance) = find_distance(from, place, direction_x, direction_y)
+            && distance < closest_distance
+        {
+            closest = Some(place);
+            closest_distance = distance;
+        }
+    }
+
+    closest
+}
+
+/// Scrolls what is in the middle of the screen.
+fn scroll_middle(distance: f32, views: &mut Views) {
+    let middle_x = vitakit_gxm::SCREEN_WIDTH as f32 / 2.0;
+    let middle_y = vitakit_gxm::SCREEN_HEIGHT as f32 / 2.0;
+
+    let middle_place = views.find_front_place(middle_x, middle_y);
+    if let Some(scroll_view) = middle_place.and_then(|place| place.scroll_view) {
+        views.scroll_by(scroll_view, distance);
+    }
+}
+
 /// How far it is from one view to another in a direction, which is 1 or -1 along one axis and 0
-/// along the other. None if the other view is not in that direction.
+/// along the other. None if the other view is not in that direction, or so far away that the user
+/// would miss what is in between.
 fn find_distance(from: &Place, to: &Place, direction_x: f32, direction_y: f32) -> Option<f32> {
     let x = to.center_x() - from.center_x();
     let y = to.center_y() - from.center_y();
@@ -220,7 +311,8 @@ fn find_distance(from: &Place, to: &Place, direction_x: f32, direction_y: f32) -
     // The center of the other view has to be past the edge of this one.
     let ahead = x * direction_x + y * direction_y;
     let edge = (from.width * direction_x + from.height * direction_y).abs() / 2.0;
-    if ahead <= edge {
+    let screen = vitakit_gxm::SCREEN_WIDTH as f32;
+    if ahead <= edge || ahead > screen {
         return None;
     }
 

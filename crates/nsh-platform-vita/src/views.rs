@@ -6,9 +6,17 @@ use anyhow::Context as _;
 
 use crate::text::{GlyphPictures, TextBlock};
 
+/// How much is shown above or below a view that is scrolled to, in pixels. It tells the user that
+/// there is more.
+const SCROLL_MARGIN: f32 = 40.0;
+
 pub struct Views {
     views: collections::HashMap<nsh_core::NodeId, View>,
     glyph_pictures: GlyphPictures,
+    /// Tells NSH where the user scrolled to.
+    nsh: nsh_engine::EngineControl,
+    /// Whether the screen looks different now. Whoever draws it sets this back.
+    pub have_changed: bool,
 }
 
 #[derive(Default)]
@@ -20,6 +28,8 @@ struct View {
     text: Option<Text>,
     /// Whether the app wants to know when the user presses the view.
     is_pressable: bool,
+    /// Only for views that scroll.
+    scroll: Option<Scroll>,
     /// From back to front.
     children: Vec<nsh_core::NodeId>,
 }
@@ -31,12 +41,23 @@ struct Text {
     start: nsh_core::Point<nsh_core::Points>,
 }
 
+#[derive(Default)]
+struct Scroll {
+    content_height: f32,
+    /// How much of the content is hidden above the view.
+    offset: f32,
+}
+
 /// Where a view is on the screen.
 pub struct Place {
     pub id: nsh_core::NodeId,
     /// What a finger on this view presses: the view itself, or else the closest one around it
-    /// that can be pressed.
-    pressed_view: Option<nsh_core::NodeId>,
+    /// that can be pressed. None if there is none, even if there is something behind this view.
+    pub pressed_view: Option<nsh_core::NodeId>,
+    /// What a finger on this view scrolls: the closest view around it that can scroll.
+    pub scroll_view: Option<nsh_core::NodeId>,
+    /// The view is only shown in this area, because a view around it scrolls.
+    clip: vitakit_gxm::Area,
     pub x: f32,
     pub y: f32,
     pub width: f32,
@@ -45,14 +66,18 @@ pub struct Place {
 
 impl Views {
     /// Holds only the root, which NSH expects to exist.
-    pub fn new(glyph_pictures: GlyphPictures) -> Self {
+    pub fn new(glyph_pictures: GlyphPictures, nsh: nsh_engine::EngineControl) -> Self {
         Self {
             views: collections::HashMap::from([(nsh_core::ROOT_ID, View::default())]),
             glyph_pictures,
+            nsh,
+            have_changed: false,
         }
     }
 
     pub fn apply(&mut self, change: nsh_core::MountItem) -> anyhow::Result<()> {
+        self.have_changed = true;
+
         match change {
             nsh_core::MountItem::Create {
                 id,
@@ -60,12 +85,40 @@ impl Views {
             } => {
                 self.views.insert(id, View::default());
             }
+            nsh_core::MountItem::Create {
+                id,
+                kind: nsh_core::ViewKind::Scroll,
+            } => {
+                let view = View {
+                    scroll: Some(Scroll::default()),
+                    ..View::default()
+                };
+                self.views.insert(id, view);
+            }
             nsh_core::MountItem::Insert {
                 parent,
                 child,
                 before: None,
             } => self.insert(parent, child)?,
-            nsh_core::MountItem::Frame { id, frame } => self.view(id)?.frame = frame,
+            nsh_core::MountItem::Frame { id, frame } => {
+                self.view(id)?.frame = frame;
+                // A view that gets larger can have less to scroll.
+                self.scroll_by(id, 0.0);
+            }
+            nsh_core::MountItem::ScrollContent { id, size } => {
+                if let Some(scroll) = &mut self.view(id)?.scroll {
+                    scroll.content_height = size.height.0;
+                }
+                self.scroll_by(id, 0.0);
+            }
+            // The bar that shows how far the user scrolled is not drawn yet.
+            nsh_core::MountItem::ScrollConfig {
+                horizontal: false,
+                scroll_value: None,
+                pull_value: None,
+                mirrored: false,
+                ..
+            } => {}
             nsh_core::MountItem::ViewStyle { id, style } if is_supported(&style) => {
                 let view = self.view(id)?;
                 view.background = style.background_color;
@@ -100,6 +153,45 @@ impl Views {
         Ok(())
     }
 
+    /// Scrolls down, or up if `distance` is negative, but not past the end of the content.
+    /// Returns whether the content moved.
+    pub fn scroll_by(&mut self, id: nsh_core::NodeId, distance: f32) -> bool {
+        let Some(view) = self.views.get_mut(&id) else {
+            return false;
+        };
+        let max_offset = view.max_offset();
+        let Some(scroll) = &mut view.scroll else {
+            return false;
+        };
+
+        let new_offset = (scroll.offset + distance).clamp(0.0, max_offset);
+        if new_offset == scroll.offset {
+            return false;
+        }
+        scroll.offset = new_offset;
+        self.have_changed = true;
+
+        let offset = nsh_core::Point::new(nsh_core::Points(0.0), nsh_core::Points(new_offset));
+        self.nsh.scroll(id, offset, 0);
+
+        true
+    }
+
+    /// Scrolls as far as it takes to see a view.
+    pub fn scroll_into_view(&mut self, place: &Place) {
+        let Some(scroll_view) = place.scroll_view else {
+            return;
+        };
+
+        let hidden_above = place.clip.y - (place.y - SCROLL_MARGIN);
+        let hidden_below = place.y + place.height + SCROLL_MARGIN - place.clip.bottom();
+        if hidden_above > 0.0 {
+            self.scroll_by(scroll_view, -hidden_above);
+        } else if hidden_below > 0.0 {
+            self.scroll_by(scroll_view, hidden_below);
+        }
+    }
+
     /// The views that can be pressed, from back to front.
     pub fn pressable_places(&self) -> Vec<Place> {
         let mut places = self.places();
@@ -108,18 +200,17 @@ impl Views {
         places
     }
 
-    /// The view that a finger at this place presses. None if the view in front there has
-    /// nothing to press, even if there is something behind it.
-    pub fn find_touched(&self, x: f32, y: f32) -> Option<nsh_core::NodeId> {
-        let places = self.places();
-        let front = places.iter().rfind(|place| place.contains(x, y))?;
-
-        front.pressed_view
+    /// The view in front at a place on the screen.
+    pub fn find_front_place(&self, x: f32, y: f32) -> Option<Place> {
+        self.places()
+            .into_iter()
+            .rfind(|place| place.contains(x, y))
     }
 
     /// What to draw, from back to front.
     pub fn shapes(&mut self) -> anyhow::Result<Vec<vitakit_gxm::Shape<'_>>> {
-        let places = self.places();
+        let mut places = self.places();
+        places.retain(Place::is_visible);
 
         self.glyph_pictures.start_screen();
         for place in &places {
@@ -131,6 +222,7 @@ impl Views {
         let mut shapes = Vec::new();
         for place in &places {
             let view = &self.views[&place.id];
+            shapes.push(vitakit_gxm::Shape::Clip(place.clip));
             shapes.push(vitakit_gxm::Shape::Rectangle(find_rectangle(view, place)));
 
             if let Some(text) = &view.text {
@@ -165,52 +257,100 @@ impl Views {
 
     /// Where all views are, from back to front: a view, and then its children in front of it.
     fn places(&self) -> Vec<Place> {
+        let root = Place {
+            id: nsh_core::ROOT_ID,
+            pressed_view: None,
+            scroll_view: None,
+            clip: vitakit_gxm::Area::SCREEN,
+            x: 0.0,
+            y: 0.0,
+            width: vitakit_gxm::SCREEN_WIDTH as f32,
+            height: vitakit_gxm::SCREEN_HEIGHT as f32,
+        };
+
         let mut places = Vec::new();
-        self.add_places(nsh_core::ROOT_ID, 0.0, 0.0, None, &mut places);
+        self.add_places(root, &mut places);
 
         places
     }
 
-    /// Adds the place of a view and then those of its children. `parent_x` and `parent_y` are
-    /// the place of its parent on the screen, and `pressed_parent` is what a finger on the
-    /// parent presses.
-    fn add_places(
-        &self,
-        id: nsh_core::NodeId,
-        parent_x: f32,
-        parent_y: f32,
-        pressed_parent: Option<nsh_core::NodeId>,
-        places: &mut Vec<Place>,
-    ) {
+    /// Adds the place of a view and then those of its children.
+    fn add_places(&self, place: Place, places: &mut Vec<Place>) {
+        let children = &self.views[&place.id].children;
+        let child_places: Vec<Place> = children
+            .iter()
+            .map(|child| self.find_place(*child, &place))
+            .collect();
+
+        places.push(place);
+        for child_place in child_places {
+            self.add_places(child_place, places);
+        }
+    }
+
+    fn find_place(&self, id: nsh_core::NodeId, parent: &Place) -> Place {
         let view = &self.views[&id];
-        let x = parent_x + view.frame.origin.x.0;
-        let y = parent_y + view.frame.origin.y.0;
         let pressed_view = match view.is_pressable {
             true => Some(id),
-            false => pressed_parent,
+            false => parent.pressed_view,
+        };
+        let scroll_view = match view.max_offset() > 0.0 {
+            true => Some(id),
+            false => parent.scroll_view,
         };
 
-        places.push(Place {
+        // The content of a parent that scrolls moves up, and is only shown inside of the parent.
+        let (parent_offset, clip) = match &self.views[&parent.id].scroll {
+            Some(scroll) => (scroll.offset, parent.clip.overlap(&parent.area())),
+            None => (0.0, parent.clip),
+        };
+
+        Place {
             id,
             pressed_view,
-            x,
-            y,
+            scroll_view,
+            clip,
+            x: parent.x + view.frame.origin.x.0,
+            y: parent.y + view.frame.origin.y.0 - parent_offset,
             width: view.frame.size.width.0,
             height: view.frame.size.height.0,
-        });
+        }
+    }
+}
 
-        for child in &view.children {
-            self.add_places(*child, x, y, pressed_view, places);
+impl View {
+    /// How far the content can scroll. 0 for a view that does not scroll, or shows everything.
+    fn max_offset(&self) -> f32 {
+        match &self.scroll {
+            Some(scroll) => (scroll.content_height - self.frame.size.height.0).max(0.0),
+            None => 0.0,
         }
     }
 }
 
 impl Place {
+    /// Whether a place on the screen is on the visible part of the view.
     pub fn contains(&self, x: f32, y: f32) -> bool {
-        let is_in_width = x >= self.x && x < self.x + self.width;
-        let is_in_height = y >= self.y && y < self.y + self.height;
+        let visible = self.clip.overlap(&self.area());
+        let is_in_width = x >= visible.x && x < visible.right();
+        let is_in_height = y >= visible.y && y < visible.bottom();
 
         is_in_width && is_in_height
+    }
+
+    pub fn is_visible(&self) -> bool {
+        let visible = self.clip.overlap(&self.area());
+
+        visible.width > 0.0 && visible.height > 0.0
+    }
+
+    fn area(&self) -> vitakit_gxm::Area {
+        vitakit_gxm::Area {
+            x: self.x,
+            y: self.y,
+            width: self.width,
+            height: self.height,
+        }
     }
 
     pub fn center_x(&self) -> f32 {

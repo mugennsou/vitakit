@@ -7,7 +7,7 @@ use nsh_engine::MountSink;
 /// Passes on to the main loop what NSH wants from the platform.
 pub struct ChangeSender {
     pub changes: mpsc::Sender<nsh_core::MountItem>,
-    /// Set when NSH has something to do after the next picture.
+    /// Set when NSH has something to do after the next refresh of the screen.
     pub wants_frame: Arc<atomic::AtomicBool>,
 }
 

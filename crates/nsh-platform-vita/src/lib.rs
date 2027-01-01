@@ -5,11 +5,13 @@
 
 mod changes;
 mod focus;
+mod scrolling;
 mod text;
 mod views;
 
 use std::{
     cell::RefCell,
+    mem,
     rc::Rc,
     sync::{Arc, atomic, mpsc},
 };
@@ -22,6 +24,7 @@ use vitakit_input::{Pad, TouchScreen};
 use crate::{
     changes::ChangeSender,
     focus::Focus,
+    scrolling::Scrolling,
     text::{GlyphPictures, VitaTextEngine},
     views::Views,
 };
@@ -61,10 +64,11 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
     let mut engine = nsh_engine::LocalEngine::start(config, text_engine, change_sender)
         .context("NSH could not start the app")?;
 
-    let mut views = Views::new(GlyphPictures::new(fonts));
+    let mut views = Views::new(GlyphPictures::new(fonts), engine.control());
     let mut pad = Pad::new()?;
     let mut touch_screen = TouchScreen::new()?;
     let mut focus = Focus::new(engine.control(), pad.confirm_button);
+    let mut scrolling = Scrolling::new();
     let mut drawings_left = 0;
     loop {
         // Runs the code of the app that is due, which may send changes.
@@ -72,13 +76,22 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
 
         for change in changes.try_iter() {
             views.apply(change)?;
-            drawings_left = DRAWINGS_PER_CHANGE;
         }
 
         // Tells NSH what the user did. The app answers when the engine runs next.
-        focus.update(&pad.read()?, touch_screen.read()?, &views);
+        let touch_event = touch_screen.read()?;
+        let is_scrolling = scrolling.update(touch_event, &mut views);
+        let pressing_event = touch_event.filter(|_| !is_scrolling);
+        if is_scrolling {
+            focus.cancel_touch();
+        }
+        focus.update(&pad.read()?, pressing_event, &mut views);
 
-        // Both wait for the screen, so the loop runs 60 times a second.
+        if mem::take(&mut views.have_changed) {
+            drawings_left = DRAWINGS_PER_CHANGE;
+        }
+
+        // Both wait for the screen in the end, so the loop runs 60 times a second.
         if drawings_left > 0 {
             gpu.show(&views.shapes()?)?;
             drawings_left -= 1;
