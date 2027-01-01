@@ -17,7 +17,7 @@ use std::{
     cell::RefCell,
     mem,
     rc::Rc,
-    sync::{Arc, atomic, mpsc},
+    sync::{Arc, OnceLock, atomic, mpsc},
 };
 
 use anyhow::Context as _;
@@ -50,6 +50,9 @@ static sceUserMainThreadStackSize: u32 = 2 * 1024 * 1024;
 /// Vita3K leaves out shapes as long as it is still preparing the shaders for them.
 const DRAWINGS_PER_CHANGE: u32 = 60;
 
+/// Set when the app starts.
+static CONFIRM_BUTTON: OnceLock<PadButton> = OnceLock::new();
+
 /// Runs an app until the user closes it.
 pub fn run_app(root: element::Root) -> anyhow::Result<()> {
     vitakit_log::start();
@@ -57,9 +60,24 @@ pub fn run_app(root: element::Root) -> anyhow::Result<()> {
     run_main_loop(root).inspect_err(|error| log::error!("{error:#}"))
 }
 
+/// Circle or cross, as the user has chosen in the settings of the Vita. The other one cancels.
+///
+/// # Panics
+///
+/// Outside of an app that [`run_app`] runs.
+pub fn confirm_button() -> PadButton {
+    *CONFIRM_BUTTON
+        .get()
+        .expect("the confirm button is only known while an app runs")
+}
+
 fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
     let mut gpu = vitakit_gxm::Gpu::start()?;
     let fonts = Rc::new(RefCell::new(Fonts::new()));
+
+    // The app may ask for the confirm button as soon as it starts.
+    let mut pad = Pad::new()?;
+    CONFIRM_BUTTON.get_or_init(|| pad.confirm_button);
 
     let (sender, changes) = mpsc::channel();
     let wants_frame = Arc::new(atomic::AtomicBool::new(false));
@@ -83,7 +101,6 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
         Pictures::new(&agent)?,
         engine.control(),
     );
-    let mut pad = Pad::new()?;
     let mut touch_screen = TouchScreen::new()?;
     let mut buttons = Buttons::new(engine.control());
     let mut focus = Focus::new(engine.control(), pad.confirm_button);
