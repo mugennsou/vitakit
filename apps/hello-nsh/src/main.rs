@@ -1,7 +1,7 @@
 //! Shows what NSH can do on the Vita: a picture, a text that the user can change, a number
 //! with buttons that change it, and a long list whose rows open a page with a dialog.
 
-use nsh_core::{element, prelude::*};
+use nsh_core::{element, prelude::*, storage::Storage};
 
 const TEXT_COLOR: u32 = 0xcdd6f4;
 const BUTTON_COLOR: u32 = 0x45475a;
@@ -149,9 +149,15 @@ fn counter(number: Signal<i32>) -> impl IntoElement {
         ))
 }
 
-/// Greets the user by the name that they write.
+/// Greets the user by the name that they write. It is still there when the app starts again.
 fn greeting() -> impl IntoElement {
-    let name = signal(String::new());
+    let name = signal(Storage::get_item("name").unwrap_or_default());
+    let change_name = move |new_name: &str| {
+        name.set(new_name.into());
+        if let Err(error) = Storage::set_item("name", new_name) {
+            log::error!("The name was not saved: {error}");
+        }
+    };
 
     view()
         .gap(px(12.0))
@@ -166,7 +172,7 @@ fn greeting() -> impl IntoElement {
         .child(
             element::input()
                 .value(name)
-                .on_change(move |new_name: &str| name.set(new_name.into()))
+                .on_change(change_name)
                 .placeholder("你的名字")
                 .p(px(12.0))
                 .rounded(px(12.0))

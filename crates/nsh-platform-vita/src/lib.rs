@@ -151,6 +151,8 @@ fn engine_config(
     nsh_engine::EngineConfig {
         viewport: screen_size,
         header_heights: nsh_core::NO_NATIVE_HEADER,
+        // What the app saves with `Storage` is in the file `storage.json` there.
+        data_dir: Some(format!("ux0:data/vitakit/{}", vitakit_log::read_title_id()).into()),
         environment: platform::Environment {
             window: screen_size,
             // NSH has no name for the Vita's system, and takes iOS if none is given.
