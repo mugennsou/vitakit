@@ -158,7 +158,7 @@ impl Focus {
         &mut self,
         pad_events: &mut Vec<PadEvent>,
         views: &Views,
-        scrolling: &Scrolling,
+        scrolling: &mut Scrolling,
     ) -> bool {
         let is_pressed = pad_events
             .iter()
@@ -176,8 +176,15 @@ impl Focus {
 
         self.is_hidden = false;
         self.show_state();
-        if visible_view.is_some() {
-            self.set_view(visible_view);
+
+        // The view may be cut off at an edge. If the user does not see it at all, the content stays
+        // where the user has scrolled to.
+        let shown_view = visible_view.or(self.view);
+        let shown_place = places.iter().find(|place| Some(place.id) == shown_view);
+        if let Some(place) = shown_place
+            && place.is_mostly_visible()
+        {
+            self.move_to_place(place, views, scrolling);
         }
 
         let confirm_button = self.confirm_button;
@@ -198,7 +205,7 @@ impl Focus {
         &mut self,
         app_events: &mut Vec<PadEvent>,
         views: &Views,
-        scrolling: &Scrolling,
+        scrolling: &mut Scrolling,
     ) -> bool {
         let places = find_focusable(&views.pressable_places());
         if self.find_view_near_user(&places).is_none() {
@@ -395,12 +402,17 @@ impl Focus {
         };
 
         if let Some(place) = next_place {
-            self.set_view(Some(place.id));
-            if let Some(scroll_view) = place.scroll_view {
-                scrolling.glide(scroll_view, views.find_hidden_distance(place));
-            }
+            self.move_to_place(place, views, scrolling);
         } else {
             scroll_middle(direction_y * SCROLL_DISTANCE, views, scrolling);
+        }
+    }
+
+    /// Scrolls too, until the view is fully visible.
+    fn move_to_place(&mut self, place: &Place, views: &Views, scrolling: &mut Scrolling) {
+        self.set_view(Some(place.id));
+        if let Some(scroll_view) = place.scroll_view {
+            scrolling.glide(scroll_view, views.find_hidden_distance(place));
         }
     }
 
