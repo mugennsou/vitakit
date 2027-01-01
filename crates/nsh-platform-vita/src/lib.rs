@@ -9,6 +9,7 @@ mod changes;
 mod focus;
 mod network;
 mod pictures;
+mod screen;
 mod scrolling;
 mod take_focus;
 mod text;
@@ -29,6 +30,7 @@ use vitakit_input::{Pad, PadEvent, TouchEvent, TouchScreen};
 
 pub use app_pictures::provide_pictures;
 pub use buttons::{ActiveButton, ButtonListener, active_buttons, press_button};
+pub use screen::keep_screen_on;
 pub use take_focus::TakeFocus;
 pub use vitakit_input::PadButton;
 
@@ -123,6 +125,7 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
             views.update_pages();
         }
         focus.follow_app(&mut views, &mut scrolling);
+        screen::update();
 
         views.receive_pictures(&gpu)?;
 
