@@ -191,7 +191,7 @@ const ASM_TARGETS: &[AsmTarget] = &[
         perlasm_format: "elf",
     },
     AsmTarget {
-        oss: &["horizon"],
+        oss: &["horizon", "vita"],
         arch: ARM,
         perlasm_format: "linux32",
     },
@@ -309,6 +309,14 @@ fn ring_build_rs_main(c_root_dir: &Path, core_name_and_version: &str) {
     let env = env::var("CARGO_CFG_TARGET_ENV").unwrap();
     let endian = env::var("CARGO_CFG_TARGET_ENDIAN").unwrap();
     let is_little_endian = endian == "little";
+
+    // Compiled already, so that apps for the Vita need no C compiler.
+    let compiled = c_root_dir.join("vita");
+    if os == "vita" && compiled.exists() {
+        println!("cargo:rustc-link-search=native={}", compiled.display());
+        println!("cargo:rustc-link-lib=static={core_name_and_version}");
+        return;
+    }
 
     let is_git = fs::metadata(c_root_dir.join(".git")).is_ok();
 
