@@ -655,6 +655,11 @@ impl Place {
         self.is_near(0.0)
     }
 
+    /// Whether the user sees the middle of the view, and not only an edge.
+    pub fn is_mostly_visible(&self) -> bool {
+        self.contains(self.center_x(), self.center_y())
+    }
+
     /// Whether the visible part of the screen is less than this far away.
     fn is_near(&self, distance: f32) -> bool {
         let wider_area = vitakit_gxm::Area {

@@ -187,9 +187,9 @@ impl Focus {
     /// Moves the focus to where the user is now, if the user has scrolled away from it.
     fn come_to_user(&mut self, places: &[Place]) {
         let focused_place = places.iter().find(|place| Some(place.id) == self.view);
-        let visible_place = places.iter().find(|place| place.is_visible());
-        if focused_place.is_some_and(|place| !place.is_visible())
-            && let Some(place) = visible_place
+        if let Some(focused_place) = focused_place
+            && !focused_place.is_mostly_visible()
+            && let Some(place) = find_visible(focused_place, places)
         {
             self.set_view(Some(place.id));
         }
@@ -358,7 +358,8 @@ impl Focus {
                 find_closest(from, places, direction_x, direction_y)
             }
             // The user has scrolled away from the focus, so it comes to where the user is now.
-            _ => places.iter().find(|place| place.is_visible()),
+            Some(from) => find_visible(from, places),
+            None => None,
         };
 
         if let Some(place) = next_place {
@@ -443,6 +444,18 @@ fn find_focusable(places: &[Place]) -> Vec<Place> {
     let focusable_places = places.iter().filter(|place| !place.keeps_focus);
 
     focusable_places.cloned().collect()
+}
+
+/// A visible view for the focus, if it is on one that the user has scrolled away. Prefers one in the
+/// same view that scrolls, as the user is there, and one that is not cut off.
+fn find_visible<'a>(focused_place: &Place, places: &'a [Place]) -> Option<&'a Place> {
+    let visible_places = places.iter().filter(|place| place.is_visible());
+
+    visible_places.min_by_key(|place| {
+        let is_elsewhere = place.scroll_view != focused_place.scroll_view;
+
+        (is_elsewhere, !place.is_mostly_visible())
+    })
 }
 
 fn find_closest<'a>(
