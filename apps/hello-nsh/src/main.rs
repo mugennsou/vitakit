@@ -3,7 +3,7 @@
 //! of the screen, it shows what the buttons of the Vita do at the moment.
 
 use nsh_core::{element, prelude::*, storage::Storage};
-use nsh_platform_vita::{ButtonListener, FocusWhenShown, PadButton};
+use nsh_platform_vita::{ButtonListener, PadButton, TakeFocus};
 
 const TEXT_COLOR: u32 = 0xcdd6f4;
 const BUTTON_COLOR: u32 = 0x45475a;
