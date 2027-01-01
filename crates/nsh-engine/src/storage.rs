@@ -311,9 +311,10 @@ fn write(path: &Path, entries: &BTreeMap<String, String>) -> std::io::Result<u64
 /// Makes the entries of `path`'s directory (a file renamed or made there)
 /// last a power loss before what follows: the log is removed only after
 /// the file written from it is there. Windows has no such step, and some
-/// file systems (network, FUSE) refuse it: there it is up to them.
+/// file systems (network, FUSE) refuse it: there it is up to them. The Vita
+/// opens no directories.
 fn sync_dir(path: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "vita")))]
     if let Some(dir) = path.parent() {
         use std::io::ErrorKind::{InvalidInput, Unsupported};
         match std::fs::File::open(dir)?.sync_all() {
@@ -321,7 +322,7 @@ fn sync_dir(path: &Path) -> std::io::Result<()> {
             _ => {}
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(any(not(unix), target_os = "vita"))]
     let _ = path;
     Ok(())
 }
