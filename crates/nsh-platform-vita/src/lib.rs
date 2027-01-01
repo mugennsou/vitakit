@@ -120,6 +120,7 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
         }
         if !pad_events.is_empty() {
             scrolling.stop_sliding();
+            focus.show();
         }
         pad_events = buttons.update(pad_events, &focus, &views);
         let pressed_view = focus.update(&pad_events, pressing_event, &mut views, &mut scrolling);

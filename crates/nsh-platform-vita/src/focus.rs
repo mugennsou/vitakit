@@ -116,6 +116,13 @@ impl Focus {
         pressed_view
     }
 
+    /// Has to be called when the user presses a button, whatever it does. From then on, NSH shows
+    /// the focus, which it does not do for users who touch the screen.
+    pub fn show(&self) {
+        self.nsh
+            .set_input_modality(platform::InputModality::Keyboard);
+    }
+
     /// Whether a button or a finger is on a view at the moment.
     pub fn is_holding_view(&self) -> bool {
         self.pressed_with.is_some() || self.waiting_finger.is_some()
@@ -155,8 +162,6 @@ impl Focus {
         if self.is_holding_view() {
             return;
         }
-        self.nsh
-            .set_input_modality(platform::InputModality::Keyboard);
 
         match button {
             PadButton::Up => self.move_to(0.0, -1.0, places, views, scrolling),
