@@ -17,6 +17,12 @@ pub struct BuiltApp {
     pub vpk_path: camino::Utf8PathBuf,
 }
 
+/// What is left of an app on the computer after it was built.
+pub struct CompiledApp {
+    pub program_name: String,
+    pub elf_path: camino::Utf8PathBuf,
+}
+
 pub fn build_app(directory: &path::Path) -> anyhow::Result<BuiltApp> {
     let app = app::read_app(directory)?;
 
@@ -35,5 +41,15 @@ pub fn build_app(directory: &path::Path) -> anyhow::Result<BuiltApp> {
     Ok(BuiltApp {
         title_id: app.title_id,
         vpk_path,
+    })
+}
+
+/// Finds what the last build has left, without building again.
+pub fn find_compiled_app(directory: &path::Path) -> anyhow::Result<CompiledApp> {
+    let app = app::read_app(directory)?;
+
+    Ok(CompiledApp {
+        elf_path: elf::find_last_elf(&app),
+        program_name: app.program_name,
     })
 }

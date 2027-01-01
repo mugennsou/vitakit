@@ -1,6 +1,7 @@
 //! The command line of `cargo vitakit`.
 
 mod build;
+mod explain;
 mod new;
 mod run;
 
@@ -46,6 +47,16 @@ enum VitakitCommand {
         #[arg(long)]
         usb: bool,
     },
+
+    /// Say why and where an app crashed on a PS Vita
+    Explain {
+        /// The file psp2core-….psp2dmp, which the PS Vita has saved in ux0:data
+        crash_file: path::PathBuf,
+
+        /// The directory with the app's Cargo.toml
+        #[arg(default_value = ".")]
+        directory: path::PathBuf,
+    },
 }
 
 fn main() -> anyhow::Result<()> {
@@ -55,5 +66,9 @@ fn main() -> anyhow::Result<()> {
         VitakitCommand::New { directory, nsh } => new::create_app(&directory, nsh),
         VitakitCommand::Build { directory } => build::build_app(&directory).map(drop),
         VitakitCommand::Run { directory, usb } => run::run_app(&directory, usb),
+        VitakitCommand::Explain {
+            crash_file,
+            directory,
+        } => explain::explain_crash(&crash_file, &directory),
     }
 }
