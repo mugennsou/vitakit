@@ -8,6 +8,7 @@ mod focus;
 mod pictures;
 mod scrolling;
 mod text;
+mod text_inputs;
 mod views;
 
 use std::{
@@ -28,6 +29,7 @@ use crate::{
     pictures::Pictures,
     scrolling::Scrolling,
     text::{GlyphPictures, VitaTextEngine},
+    text_inputs::Typing,
     views::Views,
 };
 
@@ -67,7 +69,8 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
         .context("NSH could not start the app")?;
 
     let mut views = Views::new(
-        GlyphPictures::new(fonts),
+        GlyphPictures::new(fonts.clone()),
+        VitaTextEngine::new(fonts),
         Pictures::new()?,
         engine.control(),
     );
@@ -75,6 +78,7 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
     let mut touch_screen = TouchScreen::new()?;
     let mut focus = Focus::new(engine.control(), pad.confirm_button);
     let mut scrolling = Scrolling::new();
+    let mut typing = Typing::new(engine.control());
     let mut drawings_left = 0;
     loop {
         // Runs the code of the app that is due, which may send changes.
@@ -87,24 +91,38 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
         views.receive_pictures(&gpu)?;
 
         // Tells NSH what the user did. The app answers when the engine runs next.
-        let touch_event = touch_screen.read()?;
+        typing.update(&mut views)?;
+        let mut touch_event = touch_screen.read()?;
+        let mut pad_events = pad.read()?;
+        if typing.is_open() {
+            // These are for the keyboard, which reads them itself.
+            touch_event = None;
+            pad_events.clear();
+        }
+
         let is_scrolling = scrolling.update(touch_event, &mut views);
         let pressing_event = touch_event.filter(|_| !is_scrolling);
         if is_scrolling {
             focus.cancel_touch();
         }
-        let pad_events = pad.read()?;
         if !pad_events.is_empty() {
             scrolling.stop();
         }
-        focus.update(&pad_events, pressing_event, &mut views);
+        let pressed_view = focus.update(&pad_events, pressing_event, &mut views);
+        if let Some(view) = pressed_view {
+            typing.start(view, &mut views)?;
+        }
 
         if mem::take(&mut views.have_changed) {
             drawings_left = DRAWINGS_PER_CHANGE;
         }
 
-        // Both wait for the screen in the end, so the loop runs 60 times a second.
-        if drawings_left > 0 {
+        // Each of them waits for the screen in the end, so the loop runs 60 times a second.
+        if typing.is_open() {
+            gpu.show_behind_dialog(&views.shapes()?)?;
+            // The keyboard has to disappear again when it is closed.
+            drawings_left = DRAWINGS_PER_CHANGE;
+        } else if drawings_left > 0 {
             gpu.show(&views.shapes()?)?;
             drawings_left -= 1;
         } else {

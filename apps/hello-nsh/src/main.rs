@@ -1,5 +1,5 @@
-//! Shows what NSH can do on the Vita: a picture, a number with buttons that change it, and a long
-//! list.
+//! Shows what NSH can do on the Vita: a picture, a text that the user can change, a number
+//! with buttons that change it, and a long list.
 
 use nsh_core::{element, prelude::*};
 
@@ -44,18 +44,14 @@ fn counter(number: Signal<i32>) -> impl IntoElement {
         .child(
             // The file assets/picture.jpg.
             image(asset!("picture.jpg"))
-                .w(px(90.0))
-                .h(px(126.0))
+                .w(px(60.0))
+                .h(px(84.0))
                 .rounded(px(12.0))
                 .border(px(2.0))
                 .border_color(rgb(0xcdd6f4))
                 .shadow_lg(),
         )
-        .child(
-            text("用手指点和拖动，或者用方向键选择、用确认键按下")
-                .text_size(px(24.0))
-                .text_color(rgb(0xa6adc8)),
-        )
+        .child(greeting())
         .child(
             text(move || number.get().to_string())
                 .text_size(px(72.0))
@@ -69,6 +65,35 @@ fn counter(number: Signal<i32>) -> impl IntoElement {
             || "加一".into(),
             move || number.set(number.get() + 1),
         ))
+}
+
+/// Greets the user by the name that they write.
+fn greeting() -> impl IntoElement {
+    let name = signal(String::new());
+
+    view()
+        .gap(px(12.0))
+        .child(
+            text(move || match name.get().as_str() {
+                "" => "你好！".into(),
+                name => format!("你好，{name}！"),
+            })
+            .text_size(px(24.0))
+            .text_color(rgb(TEXT_COLOR)),
+        )
+        .child(
+            element::input()
+                .value(name)
+                .on_change(move |new_name: &str| name.set(new_name.into()))
+                .placeholder("你的名字")
+                .p(px(12.0))
+                .rounded(px(12.0))
+                .border(px(2.0))
+                .border_color(rgb(BUTTON_COLOR))
+                .focus_visible(|style| style.border_color(rgb(0x1e66f5)))
+                .text_size(px(24.0))
+                .text_color(rgb(TEXT_COLOR)),
+        )
 }
 
 /// Gray, blue when it is selected with the arrow buttons, and orange while it is pressed.

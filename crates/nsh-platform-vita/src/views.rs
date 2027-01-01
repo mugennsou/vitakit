@@ -8,7 +8,8 @@ use anyhow::Context as _;
 
 use crate::{
     pictures::Pictures,
-    text::{GlyphPictures, TextBlock},
+    text::{GlyphPictures, TextBlock, VitaTextEngine},
+    text_inputs::TextInput,
 };
 
 /// How much is shown above or below a view that is scrolled to, in pixels. It tells the user that
@@ -19,6 +20,8 @@ pub struct Views {
     views: collections::HashMap<nsh_core::NodeId, View>,
     glyph_pictures: GlyphPictures,
     pictures: Pictures,
+    /// For the texts of inputs. NSH has its own for all other texts.
+    text_engine: VitaTextEngine,
     /// Tells NSH where the user scrolled to.
     nsh: nsh_engine::EngineControl,
     /// Whether the screen looks different now. Whoever draws it sets this back.
@@ -39,6 +42,8 @@ struct View {
     cuts_children: bool,
     text: Option<Text>,
     image: Option<Image>,
+    /// Only for views with a text that the user can change. What it shows is in `text`.
+    input: Option<Box<TextInput>>,
     /// Whether the app wants to know when the user presses the view.
     is_pressable: bool,
     /// The app does not let the user press the view at the moment.
@@ -99,12 +104,14 @@ impl Views {
     /// Holds only the root, which NSH expects to exist.
     pub fn new(
         glyph_pictures: GlyphPictures,
+        text_engine: VitaTextEngine,
         pictures: Pictures,
         nsh: nsh_engine::EngineControl,
     ) -> Self {
         Self {
             views: collections::HashMap::from([(nsh_core::ROOT_ID, View::default())]),
             glyph_pictures,
+            text_engine,
             pictures,
             nsh,
             have_changed: false,
@@ -128,6 +135,16 @@ impl Views {
             } => {
                 let view = View {
                     scroll: Some(Scroll::default()),
+                    ..View::default()
+                };
+                self.views.insert(id, view);
+            }
+            nsh_core::MountItem::Create {
+                id,
+                kind: nsh_core::ViewKind::Input,
+            } => {
+                let view = View {
+                    input: Some(Box::default()),
                     ..View::default()
                 };
                 self.views.insert(id, view);
@@ -206,7 +223,27 @@ impl Views {
                     position: options.position,
                 });
             }
-            nsh_core::MountItem::Events { id, events } if are_supported(events) => {
+            nsh_core::MountItem::Input { id, config } => {
+                if let Some(input) = self.find_input(id) {
+                    input.config = *config;
+                }
+                self.show_input(id);
+            }
+            nsh_core::MountItem::InputValue { id, text, count } => {
+                if let Some(input) = self.find_input(id) {
+                    input.set_text(text, count);
+                }
+                self.show_input(id);
+            }
+            nsh_core::MountItem::InputContent { id, content } => {
+                if let Some(input) = self.find_input(id) {
+                    input.content = content;
+                }
+                self.show_input(id);
+            }
+            nsh_core::MountItem::Events { id, events }
+                if are_supported(events) || self.find_input(id).is_some() =>
+            {
                 self.view(id)?.is_pressable = events.contains(nsh_core::EventKind::Press);
             }
             nsh_core::MountItem::ViewProps { id, props } if are_supported_props(&props) => {
@@ -310,6 +347,10 @@ impl Views {
                 let block = text_block(&text.layout)?;
                 let x = place.x + text.start.x.0;
                 let y = place.y + text.start.y.0;
+                if view.input.is_some() {
+                    // What the user wrote can be longer than the view.
+                    shapes.push(vitakit_gxm::Shape::Clip(place.clip.overlap(&place.area())));
+                }
                 shapes.extend(self.glyph_pictures.show(block, x, y));
             }
 
@@ -319,6 +360,21 @@ impl Views {
         }
 
         Ok(shapes)
+    }
+
+    pub fn find_input(&mut self, id: nsh_core::NodeId) -> Option<&mut TextInput> {
+        self.views.get_mut(&id)?.input.as_deref_mut()
+    }
+
+    /// Has to be called after a change of a text input.
+    pub fn show_input(&mut self, id: nsh_core::NodeId) {
+        if let Some(view) = self.views.get_mut(&id)
+            && let Some(input) = &view.input
+        {
+            let (layout, start) = input.lay_out(&self.text_engine);
+            view.text = Some(Text { layout, start });
+            self.have_changed = true;
+        }
     }
 
     /// Shows the pictures that were loaded since the last call.
@@ -450,7 +506,11 @@ impl Views {
 
     fn find_place(&self, id: nsh_core::NodeId, parent: &Place) -> Place {
         let view = &self.views[&id];
-        let pressed_view = match view.is_pressable {
+        let can_write = view
+            .input
+            .as_ref()
+            .is_some_and(|input| input.config.editable);
+        let pressed_view = match view.is_pressable || can_write {
             // Nothing behind a disabled view can be pressed either.
             true if view.is_disabled => None,
             true => Some(id),
@@ -502,6 +562,7 @@ impl Default for View {
             cuts_children: style.overflow_hidden,
             text: None,
             image: None,
+            input: None,
             is_pressable: false,
             is_disabled: false,
             is_hidden: style.hidden,

@@ -68,21 +68,23 @@ impl Focus {
     }
 
     /// Has to be called for each screen, also without events, as the app can change its views.
+    /// Returns the view that was pressed, if there is one.
     pub fn update(
         &mut self,
         pad_events: &[PadEvent],
         touch_event: Option<TouchEvent>,
         views: &mut Views,
-    ) {
+    ) -> Option<nsh_core::NodeId> {
         let places = views.pressable_places();
         self.check_view(&places);
         self.wait_for_press();
 
+        let mut pressed_view = None;
         for event in pad_events {
             match event {
                 PadEvent::Pressed(button) => self.press_button(*button, &places, views),
                 PadEvent::Released(button) if *button == self.confirm_button => {
-                    self.release(PressedWith::ConfirmButton);
+                    pressed_view = self.release(PressedWith::ConfirmButton);
                 }
                 PadEvent::Released(_) => {}
             }
@@ -93,10 +95,12 @@ impl Focus {
             Some(TouchEvent::Moved { x, y }) => self.check_finger(x, y, &places),
             Some(TouchEvent::Released) => {
                 self.stop_waiting();
-                self.release(PressedWith::Finger);
+                pressed_view = pressed_view.or(self.release(PressedWith::Finger));
             }
             None => {}
         }
+
+        pressed_view
     }
 
     /// Has to be called when the finger turns out to scroll.
@@ -251,11 +255,16 @@ impl Focus {
     }
 
     /// The press counts when the button or the finger comes up, as with a mouse.
-    fn release(&mut self, pressed_with: PressedWith) {
-        if self.pressed_with == Some(pressed_with) {
-            self.end_press();
-            self.send(nsh_core::EventKind::Press);
+    /// Returns the view that was pressed then.
+    fn release(&mut self, pressed_with: PressedWith) -> Option<nsh_core::NodeId> {
+        if self.pressed_with != Some(pressed_with) {
+            return None;
         }
+
+        self.end_press();
+        self.send(nsh_core::EventKind::Press);
+
+        self.view
     }
 
     /// Ends a press, if there is one. It has not counted yet.
