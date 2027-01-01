@@ -44,7 +44,7 @@ const SYSTEM_LIBRARIES: [&str; 12] = [
 
 /// Packages with C code. Those on crates.io do not compile for the Vita, but this repository has
 /// versions of them that do. Each comes with the line that makes an app use that version.
-const REPLACED_PACKAGES: [(&str, &str); 2] = [
+pub const REPLACED_PACKAGES: [(&str, &str); 2] = [
     (
         "ring",
         r#"ring = { git = "https://github.com/mugennsou/vitakit.git", branch = "vendor/ring-for-vita" }"#,

@@ -16,6 +16,7 @@ rand = "0.10"
 rustc-demangle = "0.1"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.11"
+toml_edit = "0.25"
 nusb = "0.2"
 vita-link = "1.1"
 walkdir = "2"

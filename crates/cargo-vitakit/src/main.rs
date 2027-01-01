@@ -1,5 +1,6 @@
 //! The command line of `cargo vitakit`.
 
+mod add;
 mod build;
 mod explain;
 mod new;
@@ -28,6 +29,16 @@ enum VitakitCommand {
         /// Create an app with a user interface made with NSH
         #[arg(long)]
         nsh: bool,
+    },
+
+    /// Add what a feature needs to the Cargo.toml of an app
+    Add {
+        /// Without it, the features are listed
+        feature: Option<String>,
+
+        /// The directory with the app's Cargo.toml
+        #[arg(default_value = ".")]
+        directory: path::PathBuf,
     },
 
     /// Build an app into a .vpk
@@ -64,6 +75,14 @@ fn main() -> anyhow::Result<()> {
 
     match command {
         VitakitCommand::New { directory, nsh } => new::create_app(&directory, nsh),
+        VitakitCommand::Add { feature, directory } => match feature {
+            Some(feature) => add::add_feature(&feature, &directory),
+            None => {
+                add::list_features();
+
+                Ok(())
+            }
+        },
         VitakitCommand::Build { directory } => build::build_app(&directory).map(drop),
         VitakitCommand::Run { directory, usb } => run::run_app(&directory, usb),
         VitakitCommand::Explain {

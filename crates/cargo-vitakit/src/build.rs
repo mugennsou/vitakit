@@ -12,6 +12,9 @@ use std::{fs, path};
 
 use cargo_metadata::camino;
 
+pub use app::read_app;
+pub use elf::REPLACED_PACKAGES;
+
 pub struct BuiltApp {
     pub title_id: String,
     pub vpk_path: camino::Utf8PathBuf,

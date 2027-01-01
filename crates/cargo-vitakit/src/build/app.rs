@@ -20,6 +20,8 @@ pub struct App {
     pub title_id: String,
     pub title: String,
     pub target_directory: camino::Utf8PathBuf,
+    /// The same as the directory of the app, if the app is not in a workspace.
+    pub workspace_directory: camino::Utf8PathBuf,
 }
 
 /// The `[package.metadata.vita]` table.
@@ -65,6 +67,7 @@ pub fn read_app(directory: &path::Path) -> anyhow::Result<App> {
         title_id: settings.title_id,
         title: settings.title,
         target_directory: metadata.target_directory,
+        workspace_directory: metadata.workspace_root,
     })
 }
 
