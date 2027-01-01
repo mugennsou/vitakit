@@ -32,6 +32,10 @@ use crate::{
 #[unsafe(no_mangle)]
 static sceUserMainThreadStackSize: u32 = 2 * 1024 * 1024;
 
+/// How many times to draw after a change, which takes a second. The Vita needs only one, but
+/// Vita3K leaves out shapes as long as it is still preparing the shaders for them.
+const DRAWINGS_PER_CHANGE: u32 = 60;
+
 /// Runs an app until the user closes it.
 pub fn run_app(root: element::Root) -> anyhow::Result<()> {
     vitakit_log::start();
@@ -61,21 +65,28 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
     let mut pad = Pad::new()?;
     let mut touch_screen = TouchScreen::new()?;
     let mut focus = Focus::new(engine.control(), pad.confirm_button);
+    let mut drawings_left = 0;
     loop {
         // Runs the code of the app that is due, which may send changes.
         engine.pump();
 
         for change in changes.try_iter() {
             views.apply(change)?;
+            drawings_left = DRAWINGS_PER_CHANGE;
         }
 
         // Tells NSH what the user did. The app answers when the engine runs next.
         focus.update(&pad.read()?, touch_screen.read()?, &views);
 
-        // Waits for the screen, so the loop runs 60 times a second.
-        gpu.show(&views.shapes()?)?;
+        // Both wait for the screen, so the loop runs 60 times a second.
+        if drawings_left > 0 {
+            gpu.show(&views.shapes()?)?;
+            drawings_left -= 1;
+        } else {
+            gpu.wait_for_refresh()?;
+        }
 
-        // Tells NSH that a picture was shown, if it waits for that, such as in an animation.
+        // Tells NSH that the screen was refreshed, if it waits for that, such as in an animation.
         if wants_frame.swap(false, atomic::Ordering::Relaxed) {
             engine.control().frame();
         }
