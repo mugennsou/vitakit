@@ -5,6 +5,7 @@
 
 mod changes;
 mod focus;
+mod network;
 mod pictures;
 mod scrolling;
 mod text;
@@ -26,6 +27,7 @@ use vitakit_input::{Pad, TouchScreen};
 use crate::{
     changes::ChangeSender,
     focus::Focus,
+    network::Network,
     pictures::Pictures,
     scrolling::Scrolling,
     text::{GlyphPictures, VitaTextEngine},
@@ -64,7 +66,8 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
     // NSH needs this for async code of the app, such as timers. Without it, NSH makes one that can
     // also wait for the network, which ends the app because the Vita lacks what that needs.
     let runtime = tokio::runtime::Builder::new_current_thread().build()?;
-    let config = engine_config(root, runtime.handle());
+    let network = Network::new(&vitakit_net::create_agent())?;
+    let config = engine_config(root, runtime.handle(), network);
     let mut engine = nsh_engine::LocalEngine::start(config, text_engine, change_sender)
         .context("NSH could not start the app")?;
 
@@ -142,6 +145,7 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
 fn engine_config(
     root: element::Root,
     runtime: &tokio::runtime::Handle,
+    network: Network,
 ) -> nsh_engine::EngineConfig {
     let screen_size = nsh_core::Size::new(
         nsh_core::Points(vitakit_gxm::SCREEN_WIDTH as f32),
@@ -161,6 +165,7 @@ fn engine_config(
             ..Default::default()
         },
         runtime: Some(runtime.clone()),
+        network: Some(Arc::new(network)),
         ..nsh_engine::EngineConfig::new(nsh_engine::App::Rust(root))
     }
 }

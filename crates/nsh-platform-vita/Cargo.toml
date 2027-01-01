@@ -14,7 +14,9 @@ log = "0.4"
 nsh-core = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita" }
 nsh-engine = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita", default-features = false }
 tokio = { version = "1", default-features = false, features = ["rt"] }
+url = "2"
 vitakit-fonts = { path = "../vitakit-fonts" }
 vitakit-gxm = { path = "../vitakit-gxm" }
 vitakit-input = { path = "../vitakit-input" }
 vitakit-log = { path = "../vitakit-log" }
+vitakit-net = { path = "../vitakit-net" }

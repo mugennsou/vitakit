@@ -54,6 +54,11 @@ fn home(number: Signal<i32>, opened_row: Signal<Option<i32>>) -> impl IntoElemen
 /// The page of a row.
 fn details(row: i32, number: Signal<i32>) -> impl IntoElement {
     let is_asking = signal(false);
+    // Another page of the website for each row, which is there or not.
+    let answer = resource(
+        move || Some(row),
+        |row, _| fetch(format!("https://example.com/{row}")),
+    );
 
     view()
         .flex_1()
@@ -69,6 +74,15 @@ fn details(row: i32, number: Signal<i32>) -> impl IntoElement {
             text(move || format!("数字现在是 {}，按取消键返回", number.get()))
                 .text_size(px(24.0))
                 .text_color(rgb(TEXT_COLOR)),
+        )
+        .child(
+            text(move || match (answer.get(), answer.error()) {
+                (Some(answer), _) => format!("网站的回答：{}", answer.status()),
+                (None, Some(error)) => format!("连不上网站：{error}"),
+                (None, None) => "正在连接网站……".into(),
+            })
+            .text_size(px(24.0))
+            .text_color(rgb(TEXT_COLOR)),
         )
         .child(button(
             move || format!("把数字改成 {row}"),

@@ -1477,10 +1477,12 @@ dependencies = [
  "nsh-core",
  "nsh-engine",
  "tokio",
+ "url",
  "vitakit-fonts",
  "vitakit-gxm",
  "vitakit-input",
  "vitakit-log",
+ "vitakit-net",
 ]
 
 [[package]]
