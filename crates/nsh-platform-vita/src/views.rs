@@ -592,6 +592,19 @@ impl Place {
         self.contains(self.center_x(), self.center_y())
     }
 
+    /// The same view without what is cut off.
+    pub fn visible_part(&self) -> Self {
+        let visible = self.clip.overlap(&self.area());
+
+        Self {
+            x: visible.x,
+            y: visible.y,
+            width: visible.width,
+            height: visible.height,
+            ..self.clone()
+        }
+    }
+
     /// Whether the visible part of the screen is less than this far away.
     fn is_near(&self, distance: f32) -> bool {
         let wider_area = vitakit_gxm::Area {

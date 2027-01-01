@@ -37,7 +37,13 @@ pub fn find_closest<'a>(
             continue;
         }
 
-        if let Some(distance) = find_distance(from, place, direction_x, direction_y)
+        // In the same view that scrolls, the rest of a view that is cut off appears on the way there.
+        // From elsewhere, only what the user sees of it counts.
+        let target = match can_scroll_there {
+            true => place.clone(),
+            false => place.visible_part(),
+        };
+        if let Some(distance) = find_distance(from, &target, direction_x, direction_y)
             && closest_distance.is_none_or(|closest| distance < closest)
         {
             closest = Some(place);
