@@ -78,6 +78,16 @@ fn copy_bindings<T: AsRef<Path>>(dir: &str, bindgen_name: &str, out_path: T) {
 fn main() {
     let out_dir = env::var("OUT_DIR").unwrap();
     let out_path = Path::new(&out_dir).join("bindgen.rs");
+    // Compiled already, see vita/compile.sh, so that apps for the Vita need no C compiler.
+    if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "vita") {
+        copy_bindings("sqlite3", "bindgen_bundled_version", out_path);
+        println!(
+            "cargo:rustc-link-search=native={}/vita",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        println!("cargo:rustc-link-lib=static=sqlite3");
+        return;
+    }
     if cfg!(feature = "in_gecko") {
         // When inside mozilla-central, we are included into the build with
         // sqlite3.o directly, so we don't want to provide any linker arguments.

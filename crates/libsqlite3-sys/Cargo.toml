@@ -143,3 +143,5 @@ ref_option = "warn"
 semicolon_if_nothing_returned = "warn"
 unnecessary_semicolon = "warn"
 unused_trait_names = "warn"
+
+[workspace]
