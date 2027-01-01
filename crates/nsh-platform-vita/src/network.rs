@@ -11,7 +11,8 @@ use std::{
 
 use anyhow::Context as _;
 use nsh_core::platform;
-use vitakit_net::ureq::{self, AsSendBody, ResponseExt as _, http};
+use vitakit_net::ureq;
+use vitakit_net::ureq::{AsSendBody, ResponseExt as _, http};
 
 /// How many requests run at the same time. The others wait. The Vita has little memory for what
 /// arrives, and no app on it gets anything anymore when that is full.
@@ -142,6 +143,11 @@ fn send(
     agent: &ureq::Agent,
     request: &platform::HttpRequest,
 ) -> anyhow::Result<http::Response<ureq::Body>> {
+    anyhow::ensure!(
+        request.cache != platform::HttpCache::OnlyIfCached,
+        "nsh-platform-vita keeps no answers, so there is none without the network"
+    );
+
     let url = encode_url(&request.url)?;
     let mut builder = http::Request::builder()
         .method(request.method.as_str())
