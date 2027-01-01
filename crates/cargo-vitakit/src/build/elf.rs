@@ -42,14 +42,25 @@ const SYSTEM_LIBRARIES: [&str; 12] = [
     "SceSysmodule_stub",
 ];
 
-/// Cargo only reads this from the project that is built, so no package can do it for the app.
-const RING_HELP: &str = r#"
+/// Packages with C code. Those on crates.io do not compile for the Vita, but this repository has
+/// versions of them that do. Each comes with the line that makes an app use that version.
+const REPLACED_PACKAGES: [(&str, &str); 2] = [
+    (
+        "ring",
+        r#"ring = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/ring-for-vita" }"#,
+    ),
+    (
+        "libsqlite3-sys",
+        r#"libsqlite3-sys = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/sqlite-for-vita" } # for rusqlite 0.44"#,
+    ),
+];
 
-The package ring, which encrypts connections to the internet, does not compile for the Vita. Add
-these lines to the Cargo.toml of the app, or to that of the workspace that the app is in:
+const REPLACEMENT_HELP: &str = "
 
-    [patch.crates-io]
-    ring = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/ring-for-vita" }"#;
+The app uses packages that do not compile for the Vita. Add these lines to the Cargo.toml of the
+app, or to that of the workspace that the app is in, to get versions that do:
+
+    [patch.crates-io]";
 
 /// Returns the path of the compiled program, an ELF file.
 pub fn compile_elf(app: &App) -> anyhow::Result<camino::Utf8PathBuf> {
@@ -68,29 +79,39 @@ pub fn compile_elf(app: &App) -> anyhow::Result<camino::Utf8PathBuf> {
         cargo.wait()?.success(),
         "{} does not compile{}",
         app.program_name,
-        if uses_original_ring(app)? {
-            RING_HELP
-        } else {
-            ""
-        }
+        replacement_help(app)?
     );
 
     elf_path.context("cargo did not report the compiled program")
 }
 
-fn uses_original_ring(app: &App) -> anyhow::Result<bool> {
+/// Says what to add to the app if it uses packages that do not compile for the Vita. Cargo only reads
+/// this from the project that is built, so no package can do it for the app.
+fn replacement_help(app: &App) -> anyhow::Result<String> {
     let metadata = cargo_metadata::MetadataCommand::new()
         .current_dir(&app.directory)
         .exec()?;
+    let is_from_crates_io = |name: &str| {
+        metadata.packages.iter().any(|package| {
+            let source = package.source.as_ref();
 
-    Ok(metadata.packages.iter().any(|package| {
-        let is_original = package
-            .source
-            .as_ref()
-            .is_some_and(|source| source.is_crates_io());
+            package.name == name && source.is_some_and(|source| source.is_crates_io())
+        })
+    };
 
-        package.name == "ring" && is_original
-    }))
+    let missing_lines: Vec<&str> = REPLACED_PACKAGES
+        .into_iter()
+        .filter(|(name, _)| is_from_crates_io(name))
+        .map(|(_, line)| line)
+        .collect();
+    if missing_lines.is_empty() {
+        return Ok(String::new());
+    }
+
+    Ok(format!(
+        "{REPLACEMENT_HELP}\n    {}",
+        missing_lines.join("\n    ")
+    ))
 }
 
 /// Rust from rustup brings the linker `rust-lld`. Other installations, such as Homebrew's,
