@@ -66,10 +66,14 @@ fn main() -> anyhow::Result<()> {
     )
 }
 
-/// Draws the picture again for each refresh of the screen, as a game does. There are 60 a second.
+/// There are 60 refreshes of the screen a second. The picture is drawn again for each, as a game
+/// does, and after half of the time it only stays on the screen.
 fn show_for_4_seconds(gpu: &mut vitakit_gxm::Gpu, shapes: &[Shape]) -> anyhow::Result<()> {
-    for _ in 0..4 * 60 {
+    for _ in 0..2 * 60 {
         gpu.show(shapes)?;
+    }
+    for _ in 0..2 * 60 {
+        gpu.wait_for_refresh()?;
     }
 
     Ok(())

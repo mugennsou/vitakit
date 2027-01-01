@@ -80,6 +80,14 @@ impl Gpu {
         Ok(())
     }
 
+    /// Waits for the next refresh of the screen, and leaves the last picture on it. An app whose
+    /// picture stays the same calls this instead of [`Self::show`], which saves the battery.
+    pub fn wait_for_refresh(&self) -> anyhow::Result<()> {
+        crate::check("sceDisplayWaitVblankStart", unsafe {
+            sceDisplayWaitVblankStart()
+        })
+    }
+
     /// Waits until the GPU has drawn all pictures, so that textures can be written.
     pub fn wait_until_drawn(&self) -> anyhow::Result<()> {
         for frame in &self.frames {
