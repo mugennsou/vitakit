@@ -15,7 +15,7 @@ use std::ffi;
 
 pub use area::Area;
 pub use gpu::Gpu;
-pub use rectangle::Rectangle;
+pub use rectangle::{Border, Rectangle, Shadow};
 pub use texture::{Image, PixelKind, Texture, TexturePart};
 pub use triangles::Shape;
 

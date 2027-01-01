@@ -1,6 +1,6 @@
 //! Shows everything that `vitakit-gxm` can do, each picture for 4 seconds.
 
-use vitakit_gxm::{Area, Image, PixelKind, Rectangle, Shape, Texture, TexturePart};
+use vitakit_gxm::{Area, Border, Image, PixelKind, Rectangle, Shadow, Shape, Texture, TexturePart};
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 const GREEN: [u8; 4] = [0, 255, 0, 255];
@@ -117,7 +117,59 @@ fn main() -> anyhow::Result<()> {
         ],
     )?;
 
-    gpu.free_texture(colored_texture)
+    gpu.free_texture(colored_texture)?;
+
+    show_borders_and_shadows(&mut gpu)
+}
+
+fn show_borders_and_shadows(gpu: &mut vitakit_gxm::Gpu) -> anyhow::Result<()> {
+    let white = [255; 4];
+    let half_black = [0, 0, 0, 128];
+    let sharp = Rectangle {
+        x: 80.0,
+        y: 152.0,
+        width: 240.0,
+        height: 240.0,
+        color: white,
+        corner_radii: [0.0; 4],
+    };
+    let round = Rectangle {
+        x: 360.0,
+        corner_radii: [40.0; 4],
+        ..sharp
+    };
+    let circle = Rectangle {
+        x: 640.0,
+        corner_radii: [120.0; 4],
+        ..sharp
+    };
+
+    let mut shapes = vec![rectangle(0.0, 0.0, 960.0, 544.0, white)];
+    for (rectangle, blur, thickness) in [(sharp, 8.0, 1.0), (round, 24.0, 4.0), (circle, 60.0, 60.0)]
+    {
+        // Lower than the rectangle, as if the light came from above.
+        let shadow = Rectangle {
+            y: rectangle.y + blur / 2.0,
+            color: half_black,
+            ..rectangle
+        };
+        let line = Rectangle {
+            color: BLUE,
+            ..rectangle
+        };
+
+        shapes.push(Shape::Shadow(Shadow {
+            rectangle: shadow,
+            blur,
+        }));
+        shapes.push(Shape::Rectangle(rectangle));
+        shapes.push(Shape::Border(Border {
+            rectangle: line,
+            thickness,
+        }));
+    }
+
+    show_for_4_seconds(gpu, &shapes)
 }
 
 /// There are 60 refreshes of the screen a second. The picture is drawn again for each, as a game

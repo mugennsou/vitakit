@@ -6,7 +6,7 @@
 use std::{array, ptr};
 
 use crate::{
-    Area, Image, Rectangle, Texture,
+    Area, Border, Image, Rectangle, Shadow, Texture,
     gpu_memory::{GpuMemory, MemoryKind},
 };
 
@@ -28,6 +28,8 @@ const DEPTH: f32 = 0.5;
 #[derive(Clone, Copy)]
 pub enum Shape<'a> {
     Rectangle(Rectangle),
+    Border(Border),
+    Shadow(Shadow),
     Image(Image<'a>),
     /// Draws nothing. The shapes after it are only shown in this area, until the next one.
     Clip(Area),
@@ -118,6 +120,14 @@ impl<'a> Triangles<'a> {
             match shape {
                 Shape::Rectangle(rectangle) => {
                     let vertices = area.cut(&rectangle.create_vertices());
+                    triangles.add(Paint::VertexColors, &vertices);
+                }
+                Shape::Border(border) => {
+                    let vertices = area.cut(&border.create_vertices());
+                    triangles.add(Paint::VertexColors, &vertices);
+                }
+                Shape::Shadow(shadow) => {
+                    let vertices = area.cut(&shadow.create_vertices());
                     triangles.add(Paint::VertexColors, &vertices);
                 }
                 Shape::Image(image) => {

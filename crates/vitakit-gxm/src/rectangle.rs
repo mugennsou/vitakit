@@ -1,4 +1,4 @@
-//! A rectangle in one color, turned into pieces with four corners.
+//! Rectangles, their borders and their shadows, turned into pieces with four corners.
 //!
 //! The GPU only draws straight lines, so many short ones stand in for the arc of a round corner.
 //! A pixel is either filled or not, which makes slanted lines look like stairs. To hide that, a
@@ -9,7 +9,7 @@ use std::f32::consts;
 use crate::{area, triangles::Vertex};
 
 /// In pixels, from the top left corner of the screen.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Rectangle {
     pub x: f32,
     pub y: f32,
@@ -22,12 +22,44 @@ pub struct Rectangle {
     pub corner_radii: [f32; 4],
 }
 
-/// A point on the edge of the shape, and the two sides of the band there.
+/// A line along the edge of a rectangle, on its inside.
+#[derive(Clone, Copy, Debug)]
+pub struct Border {
+    /// Has the color of the line.
+    pub rectangle: Rectangle,
+    /// In pixels.
+    pub thickness: f32,
+}
+
+/// The shadow of a rectangle. It is strong inside and gets weaker across the edge.
+#[derive(Clone, Copy, Debug)]
+pub struct Shadow {
+    /// Has the color of the shadow.
+    pub rectangle: Rectangle,
+    /// How far the shadow reaches out of the rectangle, in pixels.
+    pub blur: f32,
+}
+
+/// How many rings make the soft edge of a shadow.
+const SHADOW_RINGS: u32 = 8;
+
+/// A point on the edge of a rectangle. It can move outwards and inwards, see [`Self::move_by`].
 struct EdgePoint {
-    /// Half a pixel inside of the edge, where the band has the full color.
-    inner: [f32; 2],
-    /// Half a pixel outside of the edge, where nothing is left of the color.
-    outer: [f32; 2],
+    /// The center of the arc that the point is on. A sharp corner is an arc with a radius of 0.
+    center: [f32; 2],
+    radius: f32,
+    /// From the center to the point, for a radius of 1.
+    direction: [f32; 2],
+    /// From the center to where the corner would be if it was sharp, for a radius of 1.
+    corner_direction: [f32; 2],
+}
+
+/// How far from the edge one side of a ring is, and its color. Outside of the edge, the distance
+/// is above 0.
+#[derive(Clone, Copy)]
+struct RingSide {
+    distance: f32,
+    color: [u8; 4],
 }
 
 impl Rectangle {
@@ -38,20 +70,23 @@ impl Rectangle {
         }
 
         let edge = self.find_edge();
+        let outside = RingSide::new(0.5, self.color, 0.0);
+        let inside = RingSide::new(-0.5, self.color, 1.0);
 
-        let mut vertices = self.fill_inside(&edge);
-        vertices.extend(self.draw_band(&edge));
+        let mut vertices = fill(&edge, inside);
+        vertices.extend(draw_ring(&edge, outside, inside));
 
         vertices
     }
 
-    /// The same without the band that fades out. Round corners look a bit like stairs then.
+    /// Ends exactly at the edge, without the band that fades out. Round corners look a bit like
+    /// stairs then.
     pub fn create_vertices_without_band(&self) -> Vec<Vertex> {
         if self.corner_radii == [0.0; 4] {
             return self.create_sharp_vertices().to_vec();
         }
 
-        self.fill_inside(&self.find_edge())
+        fill(&self.find_edge(), RingSide::new(0.0, self.color, 1.0))
     }
 
     fn create_sharp_vertices(&self) -> [Vertex; 4] {
@@ -84,53 +119,150 @@ impl Rectangle {
 
         edge
     }
+}
 
-    fn fill_inside(&self, edge: &[EdgePoint]) -> Vec<Vertex> {
-        let corners: Vec<Vertex> = edge
-            .iter()
-            .map(|point| colored(point.inner, self.color))
+impl Border {
+    /// Lists the corners of the pieces, four for each.
+    pub fn create_vertices(&self) -> Vec<Vertex> {
+        let edge = self.rectangle.find_edge();
+        let color = self.rectangle.color;
+
+        // The line itself, between two bands that fade out.
+        let sides = [
+            RingSide::new(0.5, color, 0.0),
+            RingSide::new(-0.5, color, 1.0),
+            RingSide::new(-self.thickness + 0.5, color, 1.0),
+            RingSide::new(-self.thickness - 0.5, color, 0.0),
+        ];
+
+        draw_rings(&edge, &sides)
+    }
+}
+
+impl Shadow {
+    /// Lists the corners of the pieces, four for each.
+    pub fn create_vertices(&self) -> Vec<Vertex> {
+        if self.blur <= 0.0 {
+            return self.rectangle.create_vertices();
+        }
+
+        // A shadow has no sharp corners, even if the rectangle does.
+        let max_reach = self.rectangle.width.min(self.rectangle.height) / 2.0;
+        let corner_radii = self
+            .rectangle
+            .corner_radii
+            .map(|radius| radius.max(self.blur).min(max_reach));
+        let edge = Rectangle {
+            corner_radii,
+            ..self.rectangle
+        }
+        .find_edge();
+
+        // From the outside to the inside. In the middle of a small rectangle, the shadow never gets
+        // to its full strength.
+        let inner_reach = self.blur.min(max_reach);
+        let sides: Vec<RingSide> = (0..=SHADOW_RINGS)
+            .map(|index| {
+                let part = index as f32 / SHADOW_RINGS as f32;
+                let distance = self.blur - part * (self.blur + inner_reach);
+                let depth = (self.blur - distance) / (self.blur * 2.0);
+
+                // Starts and ends slowly, so that no edge is seen.
+                let strength = depth * depth * (3.0 - 2.0 * depth);
+
+                RingSide::new(distance, self.rectangle.color, strength)
+            })
             .collect();
 
-        area::split_into_pieces(&corners)
-    }
-
-    /// One piece between each point of the edge and the next. The GPU mixes the colors in between.
-    fn draw_band(&self, edge: &[EdgePoint]) -> Vec<Vertex> {
-        let [red, green, blue, _] = self.color;
-        let transparent = [red, green, blue, 0];
-
-        let mut vertices = Vec::new();
-        for (index, point) in edge.iter().enumerate() {
-            let next = &edge[(index + 1) % edge.len()];
-
-            vertices.extend([
-                colored(point.outer, transparent),
-                colored(next.outer, transparent),
-                colored(next.inner, self.color),
-                colored(point.inner, self.color),
-            ]);
-        }
+        let mut vertices = draw_rings(&edge, &sides);
+        vertices.extend(fill(&edge, sides[SHADOW_RINGS as usize]));
 
         vertices
     }
 }
 
-/// The points of one corner. `outwards` is the direction away from the rectangle, and the arc
-/// goes on for a quarter of a turn from `first_quarter`.
+impl EdgePoint {
+    /// The place of the point after the whole edge has moved outwards by a distance, or inwards if
+    /// it is below 0. Arcs get larger or smaller then, and keep their center.
+    fn move_by(&self, distance: f32) -> [f32; 2] {
+        let new_radius = self.radius + distance;
+
+        // No arc is left inside of the center, only a sharp corner.
+        let direction = match new_radius >= 0.0 {
+            true => self.direction,
+            false => self.corner_direction,
+        };
+
+        move_point(self.center, direction, new_radius)
+    }
+}
+
+impl RingSide {
+    /// `strength` is how much of the color there is, from 0 to 1.
+    fn new(distance: f32, [red, green, blue, alpha]: [u8; 4], strength: f32) -> Self {
+        let weaker_alpha = (f32::from(alpha) * strength).round() as u8;
+
+        Self {
+            distance,
+            color: [red, green, blue, weaker_alpha],
+        }
+    }
+}
+
+/// Fills everything inside of the edge.
+fn fill(edge: &[EdgePoint], side: RingSide) -> Vec<Vertex> {
+    let corners: Vec<Vertex> = edge
+        .iter()
+        .map(|point| colored(point.move_by(side.distance), side.color))
+        .collect();
+
+    area::split_into_pieces(&corners)
+}
+
+/// Draws a ring between each side and the next.
+fn draw_rings(edge: &[EdgePoint], sides: &[RingSide]) -> Vec<Vertex> {
+    let rings = sides.windows(2);
+
+    rings
+        .flat_map(|ring| draw_ring(edge, ring[0], ring[1]))
+        .collect()
+}
+
+/// One piece between each point of the edge and the next. The GPU mixes the colors in between.
+fn draw_ring(edge: &[EdgePoint], outer: RingSide, inner: RingSide) -> Vec<Vertex> {
+    let mut vertices = Vec::new();
+    for (index, point) in edge.iter().enumerate() {
+        let next = &edge[(index + 1) % edge.len()];
+
+        vertices.extend([
+            colored(point.move_by(outer.distance), outer.color),
+            colored(next.move_by(outer.distance), outer.color),
+            colored(next.move_by(inner.distance), inner.color),
+            colored(point.move_by(inner.distance), inner.color),
+        ]);
+    }
+
+    vertices
+}
+
+/// The points of one corner. `corner_direction` is the direction away from the rectangle, and the
+/// arc goes on for a quarter of a turn from `first_quarter`.
 fn find_corner(
     corner: [f32; 2],
-    outwards: [f32; 2],
+    corner_direction: [f32; 2],
     radius: f32,
     first_quarter: f32,
 ) -> Vec<EdgePoint> {
     if radius <= 0.0 {
         return vec![EdgePoint {
-            inner: move_point(corner, outwards, -0.5),
-            outer: move_point(corner, outwards, 0.5),
+            center: corner,
+            radius: 0.0,
+            direction: corner_direction,
+            corner_direction,
         }];
     }
 
-    let center = move_point(corner, outwards, -radius);
+    let center = move_point(corner, corner_direction, -radius);
     // With this many lines, they are less than a tenth of a pixel away from the arc.
     let line_count = (radius.sqrt() * 2.0).ceil().max(3.0) as usize;
 
@@ -140,8 +272,10 @@ fn find_corner(
             let (y, x) = (quarters * consts::FRAC_PI_2).sin_cos();
 
             EdgePoint {
-                inner: move_point(center, [x, y], (radius - 0.5).max(0.0)),
-                outer: move_point(center, [x, y], radius + 0.5),
+                center,
+                radius,
+                direction: [x, y],
+                corner_direction,
             }
         })
         .collect()
