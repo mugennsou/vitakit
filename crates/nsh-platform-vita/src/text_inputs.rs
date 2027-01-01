@@ -10,7 +10,7 @@ use crate::{text::VitaTextEngine, views::Views};
 const PASSWORD_CHARACTER: &str = "•";
 
 /// How strong the color of a placeholder is, if the app does not choose one.
-const PLACEHOLDER_STRENGTH: f32 = 0.45;
+const PLACEHOLDER_STRENGTH: f32 = 0.65;
 
 /// The text input of a view.
 #[derive(Default)]
