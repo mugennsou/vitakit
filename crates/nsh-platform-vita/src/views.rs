@@ -59,8 +59,6 @@ struct View {
     is_away: bool,
     /// Only for stacks: the pages in it.
     stack: navigation::Stack,
-    /// Only for pages and dialogs: the size that NSH knows.
-    page_size: Option<nsh_core::Size<nsh_core::Points>>,
     /// Only for pages and dialogs: the user cannot leave it with a button.
     keeps_user: bool,
     /// Only for pages: the view to show at the top.
@@ -147,9 +145,6 @@ impl Views {
                     ..View::default()
                 };
                 self.views.insert(id, view);
-                if kind == nsh_core::ViewKind::Modal {
-                    self.dialogs.push(id);
-                }
             }
             nsh_core::MountItem::Insert {
                 parent,
@@ -455,6 +450,10 @@ impl Views {
         child: nsh_core::NodeId,
         before: Option<nsh_core::NodeId>,
     ) -> anyhow::Result<()> {
+        let view = self.view(child)?;
+        if view.kind == nsh_core::ViewKind::Modal && view.parent.is_none() {
+            self.open_dialog(child);
+        }
         self.remove(child);
 
         let siblings = &mut self.view(parent)?.children;
@@ -590,7 +589,6 @@ impl Default for View {
             is_hidden: style.hidden,
             is_away: false,
             stack: navigation::Stack::default(),
-            page_size: None,
             keeps_user: false,
             header: None,
             scroll: None,

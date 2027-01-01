@@ -83,6 +83,7 @@ impl Focus {
     ) -> Option<nsh_core::NodeId> {
         let places = views.pressable_places();
         self.check_view(&places);
+        self.check_waiting_finger(&places);
         self.wait_for_press();
 
         let mut pressed_view = None;
@@ -178,6 +179,12 @@ impl Focus {
         } else {
             self.press_with_finger(view);
         }
+    }
+
+    /// A view that is gone or covered by now, such as by a dialog, is not pressed anymore.
+    fn check_waiting_finger(&mut self, places: &[Place]) {
+        self.waiting_finger
+            .take_if(|finger| !places.iter().any(|place| place.id == finger.view));
     }
 
     fn wait_for_press(&mut self) {

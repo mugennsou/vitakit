@@ -28,13 +28,15 @@ impl Views {
         }
     }
 
-    /// Leaves the page or closes the dialog that the user sees. Nothing happens on the first page.
+    /// Leaves the page or closes the dialog that the user sees. The first page always stays.
     pub fn go_back(&mut self) {
         let front_places = self.front_places();
         let stack = front_places.iter().rfind(|place| {
-            self.views[&place.id]
-                .stack
-                .takes_back(|page| self.views[&page].keeps_user)
+            let stack = &self.views[&place.id].stack;
+            // NSH gives no size to what the app does not show, such as a tab that is not chosen.
+            let is_shown = place.width > 0.0 && place.height > 0.0;
+
+            is_shown && stack.takes_back(|page| self.views[&page].keeps_user)
         });
 
         if let Some(stack) = stack {
@@ -53,6 +55,15 @@ impl Views {
         }
 
         places
+    }
+
+    /// Has to be called when the app puts a dialog somewhere. It can be one that was closed before.
+    pub(super) fn open_dialog(&mut self, dialog: nsh_core::NodeId) {
+        self.edit(dialog, |view| view.is_away = false);
+
+        // The last one is in front.
+        self.dialogs.retain(|other| *other != dialog);
+        self.dialogs.push(dialog);
     }
 
     /// Whether a dialog is part of the app at the moment, and not on a page that is covered.
@@ -112,17 +123,12 @@ impl Views {
 
     /// NSH arranges what is on a page or a dialog once it knows the size.
     fn set_page_size(&mut self, id: nsh_core::NodeId, size: nsh_core::Size<nsh_core::Points>) {
-        let mut is_new_size = false;
         self.edit(id, |view| {
-            is_new_size = view.page_size != Some(size);
-            view.page_size = Some(size);
             view.frame = nsh_core::Bounds::new(nsh_core::Point::default(), size);
         });
-
-        if is_new_size {
-            self.nsh
-                .set_root_size(id, size, nsh_core::EdgeInsets::default());
-        }
+        // NSH does nothing if it has that size already.
+        self.nsh
+            .set_root_size(id, size, nsh_core::EdgeInsets::default());
     }
 
     fn leave_page(&mut self, stack: nsh_core::NodeId) {
