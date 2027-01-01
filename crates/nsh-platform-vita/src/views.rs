@@ -197,7 +197,11 @@ impl Views {
                 id,
                 command: nsh_core::Command::ScrollTo { y, .. },
             } => {
+                let old_offset = self.find_offset(id);
                 self.scroll_on_request(id, y.0)?;
+                if self.find_offset(id) != old_offset {
+                    self.send_scroll_event(id, nsh_core::EventKind::ScrollEnd);
+                }
             }
             nsh_core::MountItem::ScrollConfig {
                 id,
@@ -704,6 +708,14 @@ fn are_supported(events: nsh_core::EventMask, kind: nsh_core::ViewKind) -> bool 
         // `views/drawing.rs` sends these.
         other_events.set(nsh_core::EventKind::Load, false);
         other_events.set(nsh_core::EventKind::Error, false);
+    }
+    if kind == nsh_core::ViewKind::Scroll {
+        // `scrolling.rs` sends these.
+        other_events.set(nsh_core::EventKind::ScrollDragStart, false);
+        other_events.set(nsh_core::EventKind::ScrollDragEnd, false);
+        other_events.set(nsh_core::EventKind::MomentumStart, false);
+        other_events.set(nsh_core::EventKind::MomentumEnd, false);
+        other_events.set(nsh_core::EventKind::ScrollEnd, false);
     }
     if other_events.is_empty() {
         return true;

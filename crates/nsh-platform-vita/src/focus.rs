@@ -365,7 +365,7 @@ impl Focus {
     fn move_to_place(&mut self, place: &Place, views: &Views, scrolling: &mut Scrolling) {
         self.set_view(Some(place.id));
         if let Some(scroll_view) = place.scroll_view {
-            scrolling.glide(scroll_view, views.find_hidden_distance(place));
+            scrolling.glide(scroll_view, views.find_hidden_distance(place), views);
         }
     }
 
@@ -575,6 +575,6 @@ fn scroll_middle(distance: f32, views: &Views, scrolling: &mut Scrolling) {
 
     let middle_place = views.find_front_place(middle_x, middle_y);
     if let Some(scroll_view) = middle_place.and_then(|place| place.scroll_view) {
-        scrolling.glide(scroll_view, distance);
+        scrolling.glide(scroll_view, distance, views);
     }
 }

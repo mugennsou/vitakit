@@ -13,6 +13,14 @@ impl Views {
         self.scroll_to(id, self.find_offset(id) + distance)
     }
 
+    /// Tells NSH when the user starts and stops to scroll. A list that follows its last row needs
+    /// this, as it must not move while the user reads further up.
+    pub fn send_scroll_event(&self, id: nsh_core::NodeId, event: nsh_core::EventKind) {
+        let payload = nsh_core::EventPayload::Scroll(self.find_position(id));
+
+        self.nsh.dispatch_event(id, event, payload);
+    }
+
     /// Scrolls because NSH wants it, and answers even if the content is there already.
     pub(super) fn scroll_on_request(
         &mut self,
@@ -69,10 +77,16 @@ impl Views {
     /// NSH makes the rows of a long list only when the user comes near them.
     fn report_offset(&self, id: nsh_core::NodeId) {
         if let Some(scroll) = &self.views[&id].scroll {
-            let offset =
-                nsh_core::Point::new(nsh_core::Points(0.0), nsh_core::Points(scroll.offset));
-            self.nsh.scroll(id, offset, scroll.requests);
+            self.nsh.scroll(id, self.find_position(id), scroll.requests);
         }
+    }
+
+    /// The offset in the form that NSH has for it.
+    fn find_position(&self, id: nsh_core::NodeId) -> nsh_core::Point<nsh_core::Points> {
+        nsh_core::Point::new(
+            nsh_core::Points(0.0),
+            nsh_core::Points(self.find_offset(id)),
+        )
     }
 
     pub(super) fn find_offset(&self, id: nsh_core::NodeId) -> f32 {

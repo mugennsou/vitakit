@@ -152,7 +152,7 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
             focus.hide(views.find_front_place(x, y));
         }
         if !pad_events.is_empty() {
-            scrolling.stop_sliding();
+            scrolling.stop_sliding(&views);
         }
 
         let pad_events =

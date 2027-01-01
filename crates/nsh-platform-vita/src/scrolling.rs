@@ -1,9 +1,10 @@
 //! Lets the user scroll with a finger. The content follows the finger, and slides on for a while
 //! when the finger lets go. For the arrow buttons, it glides to where it should be. The sticks move
-//! it as long as they are pushed.
+//! it as long as they are pushed, which counts as dragging for NSH.
 
 use std::collections;
 
+use nsh_core::EventKind;
 use vitakit_input::{Sticks, TouchEvent};
 
 use crate::views::Views;
@@ -34,6 +35,8 @@ pub struct Scrolling {
     slide: Option<Slide>,
     /// Content that moves for an arrow button.
     glide: Option<Glide>,
+    /// What the sticks move.
+    pushed_views: Vec<nsh_core::NodeId>,
 }
 
 struct Finger {
@@ -64,6 +67,7 @@ impl Scrolling {
             finger: None,
             slide: None,
             glide: None,
+            pushed_views: Vec::new(),
         }
     }
 
@@ -76,7 +80,7 @@ impl Scrolling {
         match touch_event {
             Some(TouchEvent::Pressed { x, y }) => self.touch(x, y, views),
             Some(TouchEvent::Moved { y, .. }) => self.follow_finger(y, views),
-            Some(TouchEvent::Released) => self.release(),
+            Some(TouchEvent::Released) => self.release(views),
             None => false,
         }
     }
@@ -84,27 +88,36 @@ impl Scrolling {
     /// Has to be called for each screen. The left stick scrolls what is on the left, and the right
     /// stick what is on the right. If only one view scrolls, both do.
     pub fn push(&mut self, sticks: Sticks, views: &mut Views) {
-        if sticks.left_y == 0.0 && sticks.right_y == 0.0 {
-            return;
+        let pushes = find_pushes(&sticks, views);
+        if !pushes.is_empty() {
+            self.stop_sliding(views);
+            self.glide = None;
         }
 
-        let scroll_places = views.scroll_places();
-        let left_place = scroll_places
-            .iter()
-            .min_by(|a, b| a.center_x().total_cmp(&b.center_x()));
-        let right_place = scroll_places
-            .iter()
-            .max_by(|a, b| a.center_x().total_cmp(&b.center_x()));
+        self.set_pushed_views(pushes.iter().map(|(view, _)| *view).collect(), views);
+        for (view, push) in pushes {
+            views.scroll_by(view, push * STICK_SPEED);
+        }
+    }
 
-        for (place, push) in [(left_place, sticks.left_y), (right_place, sticks.right_y)] {
-            if let Some(place) = place
-                && push != 0.0
-            {
-                self.slide = None;
-                self.glide = None;
-                views.scroll_by(place.id, push * STICK_SPEED);
+    /// Tells NSH about the views that the sticks start or stop to move.
+    fn set_pushed_views(&mut self, mut pushed_views: Vec<nsh_core::NodeId>, views: &Views) {
+        // Both sticks may move the same one.
+        pushed_views.dedup();
+
+        for view in &self.pushed_views {
+            if !pushed_views.contains(view) {
+                views.send_scroll_event(*view, EventKind::ScrollDragEnd);
+                views.send_scroll_event(*view, EventKind::ScrollEnd);
             }
         }
+        for view in &pushed_views {
+            if !self.pushed_views.contains(view) {
+                views.send_scroll_event(*view, EventKind::ScrollDragStart);
+            }
+        }
+
+        self.pushed_views = pushed_views;
     }
 
     fn slide_on(&mut self, views: &mut Views) {
@@ -117,13 +130,13 @@ impl Scrolling {
 
         let is_at_end = !has_moved;
         if is_at_end || slide.speed.abs() < MIN_SPEED {
-            self.slide = None;
+            self.stop_sliding(views);
         }
     }
 
     /// Scrolls by a distance, but not at once, so that the user can follow it with the eyes.
-    pub fn glide(&mut self, scroll_view: nsh_core::NodeId, distance: f32) {
-        self.slide = None;
+    pub fn glide(&mut self, scroll_view: nsh_core::NodeId, distance: f32, views: &Views) {
+        self.stop_sliding(views);
         self.glide = Some(Glide {
             scroll_view,
             distance,
@@ -146,17 +159,22 @@ impl Scrolling {
 
         let is_at_end = !views.scroll_by(glide.scroll_view, step);
         if is_at_end || glide.screens_left == 0 {
+            views.send_scroll_event(glide.scroll_view, EventKind::ScrollEnd);
             self.glide = None;
         }
     }
 
     /// The content stays where it is, if it slides.
-    pub fn stop_sliding(&mut self) {
-        self.slide = None;
+    pub fn stop_sliding(&mut self, views: &Views) {
+        if let Some(slide) = self.slide.take() {
+            views.send_scroll_event(slide.scroll_view, EventKind::MomentumEnd);
+            views.send_scroll_event(slide.scroll_view, EventKind::ScrollEnd);
+        }
     }
 
     fn touch(&mut self, x: f32, y: f32, views: &Views) -> bool {
-        let stopped_slide = self.slide.take();
+        let sliding_view = self.slide.as_ref().map(|slide| slide.scroll_view);
+        self.stop_sliding(views);
         self.glide = None;
 
         let touched_place = views.find_front_place(x, y);
@@ -165,7 +183,10 @@ impl Scrolling {
         };
 
         // A finger on content that was sliding can drag it at once.
-        let was_sliding = stopped_slide.is_some_and(|slide| slide.scroll_view == scroll_view);
+        let was_sliding = sliding_view == Some(scroll_view);
+        if was_sliding {
+            views.send_scroll_event(scroll_view, EventKind::ScrollDragStart);
+        }
         self.finger = Some(Finger {
             scroll_view,
             start_y: y,
@@ -192,26 +213,56 @@ impl Scrolling {
 
         if finger.is_dragging {
             views.scroll_by(finger.scroll_view, distance);
-        } else {
-            finger.is_dragging = (y - finger.start_y).abs() > DRAG_DISTANCE;
+        } else if (y - finger.start_y).abs() > DRAG_DISTANCE {
+            finger.is_dragging = true;
+            views.send_scroll_event(finger.scroll_view, EventKind::ScrollDragStart);
         }
 
         finger.is_dragging
     }
 
-    fn release(&mut self) -> bool {
+    fn release(&mut self, views: &Views) -> bool {
         let Some(finger) = self.finger.take() else {
             return false;
         };
 
+        if !finger.is_dragging {
+            return false;
+        }
+
+        views.send_scroll_event(finger.scroll_view, EventKind::ScrollDragEnd);
         let speed = finger.moves.iter().sum::<f32>() / MEASURED_SCREENS as f32;
-        if finger.is_dragging && speed.abs() >= MIN_SPEED {
+        if speed.abs() < MIN_SPEED {
+            views.send_scroll_event(finger.scroll_view, EventKind::ScrollEnd);
+        } else {
+            views.send_scroll_event(finger.scroll_view, EventKind::MomentumStart);
             self.slide = Some(Slide {
                 scroll_view: finger.scroll_view,
                 speed,
             });
         }
 
-        finger.is_dragging
+        true
     }
+}
+
+/// Which views the sticks move, and how far each stick is pushed.
+fn find_pushes(sticks: &Sticks, views: &Views) -> Vec<(nsh_core::NodeId, f32)> {
+    if sticks.left_y == 0.0 && sticks.right_y == 0.0 {
+        return Vec::new();
+    }
+
+    let scroll_places = views.scroll_places();
+    let left_place = scroll_places
+        .iter()
+        .min_by(|a, b| a.center_x().total_cmp(&b.center_x()));
+    let right_place = scroll_places
+        .iter()
+        .max_by(|a, b| a.center_x().total_cmp(&b.center_x()));
+
+    [(left_place, sticks.left_y), (right_place, sticks.right_y)]
+        .into_iter()
+        .filter(|(_, push)| *push != 0.0)
+        .filter_map(|(place, push)| Some((place?.id, push)))
+        .collect()
 }
