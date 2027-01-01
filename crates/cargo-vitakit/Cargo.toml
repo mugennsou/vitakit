@@ -11,13 +11,13 @@ binrw = "0.15"
 cargo_metadata = "0.23"
 clap = { version = "4", features = ["derive"] }
 flate2 = "1"
+nusb = "0.2"
 object = { version = "0.41", default-features = false, features = ["elf", "read", "std"] }
 rand = "0.10"
 rustc-demangle = "0.1"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.11"
 toml_edit = "0.25"
-nusb = "0.2"
 vita-link = "1.1"
 walkdir = "2"
 zip = { version = "9", default-features = false, features = ["deflate"] }
