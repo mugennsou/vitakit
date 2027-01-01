@@ -10,9 +10,6 @@ use crate::{
     gpu_memory::{GpuMemory, MemoryKind},
 };
 
-/// How many pieces one picture can have, with its background.
-const MAX_PIECES: usize = 32768;
-
 pub const CORNERS_PER_PIECE: usize = 4;
 /// Two triangles, each given by the numbers of its three corners.
 const PIECE_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
@@ -20,8 +17,8 @@ const PIECE_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 /// The indices are 16-bit numbers, which cannot count more corners than these.
 const MAX_VERTICES_PER_BATCH: usize = 65536;
 
-/// The memory that the corners of one picture can take.
-pub const VERTICES_SIZE: usize = MAX_PIECES * CORNERS_PER_PIECE * size_of::<Vertex>();
+/// How many corners one picture can have. They take 6 MB, and each frame has its own.
+const MAX_VERTICES: usize = 4 * MAX_VERTICES_PER_BATCH;
 
 /// The shaders want a depth, from 0 to 1. Nothing depends on it.
 const DEPTH: f32 = 0.5;
@@ -79,6 +76,8 @@ pub struct Triangles<'a> {
     pub vertices: Vec<Vertex>,
     /// They cover all vertices, from back to front.
     pub batches: Vec<Batch<'a>>,
+    /// Whether all shapes are in it. If they have too many corners, those in front are left out.
+    pub is_complete: bool,
 }
 
 /// Neighboring pieces that are painted in the same way. The GPU draws them in one go, which is
@@ -109,7 +108,7 @@ pub enum Paint<'a> {
 impl<'a> Triangles<'a> {
     /// Puts the shapes in front of a black background. Without it, the previous picture in the
     /// same memory would shine through.
-    pub fn new(shapes: &[Shape<'a>]) -> anyhow::Result<Self> {
+    pub fn new(shapes: &[Shape<'a>]) -> Self {
         let background = Rectangle {
             x: Area::SCREEN.x,
             y: Area::SCREEN.y,
@@ -122,38 +121,35 @@ impl<'a> Triangles<'a> {
         let mut triangles = Self {
             vertices: Vec::new(),
             batches: Vec::new(),
+            is_complete: true,
         };
         triangles.add(Paint::VertexColors, &background.create_vertices());
 
         let mut area = Area::SCREEN;
         for shape in shapes {
-            match shape {
-                Shape::Rectangle(rectangle) => {
-                    let vertices = area.cut(&rectangle.create_vertices());
-                    triangles.add(Paint::VertexColors, &vertices);
+            let (paint, vertices) = match shape {
+                Shape::Rectangle(rectangle) => (Paint::VertexColors, rectangle.create_vertices()),
+                Shape::Border(border) => (Paint::VertexColors, border.create_vertices()),
+                Shape::Shadow(shadow) => (Paint::VertexColors, shadow.create_vertices()),
+                Shape::Image(image) => (
+                    Paint::Texture(image.texture, image.color),
+                    image.create_vertices(),
+                ),
+                Shape::Clip(new_area) => {
+                    area = *new_area;
+                    continue;
                 }
-                Shape::Border(border) => {
-                    let vertices = area.cut(&border.create_vertices());
-                    triangles.add(Paint::VertexColors, &vertices);
-                }
-                Shape::Shadow(shadow) => {
-                    let vertices = area.cut(&shadow.create_vertices());
-                    triangles.add(Paint::VertexColors, &vertices);
-                }
-                Shape::Image(image) => {
-                    let paint = Paint::Texture(image.texture, image.color);
-                    triangles.add(paint, &area.cut(&image.create_vertices()));
-                }
-                Shape::Clip(new_area) => area = *new_area,
-            }
-        }
-        anyhow::ensure!(
-            triangles.vertices.len() <= MAX_PIECES * CORNERS_PER_PIECE,
-            "the {} shapes have too many corners for one picture",
-            shapes.len()
-        );
+            };
+            let visible_vertices = area.cut(&vertices);
 
-        Ok(triangles)
+            if triangles.vertices.len() + visible_vertices.len() > MAX_VERTICES {
+                triangles.is_complete = false;
+                break;
+            }
+            triangles.add(paint, &visible_vertices);
+        }
+
+        triangles
     }
 
     /// Adds pieces to the last batch, or starts a new one if they are painted differently.

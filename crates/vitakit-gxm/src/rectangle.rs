@@ -194,7 +194,7 @@ impl Shadow {
         // From the outside to the inside. In the middle of a small rectangle, the shadow never gets
         // to its full strength.
         let inner_reach = self.blur.min(max_reach);
-        // Each ring is about 4 pixels wide, so a small shadow needs fewer.
+        // Few rings are enough for a small shadow, and a large one needs more to look smooth.
         let ring_count = (self.blur / 2.0).ceil().clamp(2.0, MAX_SHADOW_RINGS) as usize;
         let sides: Vec<RingSide> = (0..=ring_count)
             .map(|index| {

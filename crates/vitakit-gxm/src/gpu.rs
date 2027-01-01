@@ -19,6 +19,8 @@ pub struct Gpu {
     frames: Vec<Frame>,
     /// The index of the frame that is drawn next.
     next_frame: usize,
+    /// Whether the last picture had all shapes.
+    was_complete: bool,
 }
 
 impl Gpu {
@@ -42,6 +44,7 @@ impl Gpu {
             indices,
             frames,
             next_frame: 0,
+            was_complete: true,
         })
     }
 
@@ -64,11 +67,17 @@ impl Gpu {
 
     /// Draws the shapes on the next frame.
     fn draw(&mut self, shapes: &[Shape]) -> anyhow::Result<()> {
-        let triangles = Triangles::new(shapes)?;
+        let triangles = Triangles::new(shapes);
+        // Only once, as an app can draw 60 such pictures a second.
+        if self.was_complete && !triangles.is_complete {
+            log::error!("There is too much to draw, so the shapes in front are left out");
+        }
+        self.was_complete = triangles.is_complete;
+
         let frame = &mut self.frames[self.next_frame];
 
         frame.wait_until_drawn()?;
-        frame.vertices.write(&triangles.vertices);
+        frame.write_vertices(&triangles.vertices)?;
 
         self.context.begin_scene(&self.render_target, frame)?;
         for batch in &triangles.batches {

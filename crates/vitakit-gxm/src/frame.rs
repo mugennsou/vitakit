@@ -7,10 +7,13 @@ use vitasdk_sys::*;
 use crate::{
     SCREEN_HEIGHT, SCREEN_WIDTH,
     gpu_memory::{GpuMemory, MemoryKind},
-    triangles,
+    triangles::Vertex,
 };
 
 const BYTES_PER_PIXEL: u32 = 4;
+
+/// Enough for most pictures. A frame gets more when it needs it.
+const FIRST_VERTICES_SIZE: u32 = 1024 * 1024;
 
 pub struct Frame {
     pixels: GpuMemory,
@@ -33,7 +36,7 @@ impl Frame {
             SCREEN_WIDTH * SCREEN_HEIGHT * BYTES_PER_PIXEL,
         )?;
         let surface = describe_pixels(&pixels)?;
-        let vertices = GpuMemory::allocate(MemoryKind::Data, triangles::VERTICES_SIZE as u32)?;
+        let vertices = GpuMemory::allocate(MemoryKind::Data, FIRST_VERTICES_SIZE)?;
 
         // The system has a place for these numbers, with room for many more than one a frame.
         let drawn = SceGxmNotification {
@@ -61,6 +64,20 @@ impl Frame {
         crate::check("sceGxmNotificationWait", unsafe {
             sceGxmNotificationWait(&self.drawn)
         })
+    }
+
+    /// Replaces the vertices. The GPU must have drawn the frame.
+    pub fn write_vertices(&mut self, vertices: &[Vertex]) -> anyhow::Result<()> {
+        let size = size_of_val(vertices) as u32;
+        if size > self.vertices.size {
+            // Twice the size, so that a picture that grows slowly does not need this each time.
+            let larger = GpuMemory::allocate(MemoryKind::Data, size.max(2 * self.vertices.size))?;
+            mem::replace(&mut self.vertices, larger).free()?;
+        }
+
+        self.vertices.write(vertices);
+
+        Ok(())
     }
 
     /// What the GPU should write when it has drawn the frame. The number is a new one each
