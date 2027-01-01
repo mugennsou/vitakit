@@ -85,7 +85,11 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
         if is_scrolling {
             focus.cancel_touch();
         }
-        focus.update(&pad.read()?, pressing_event, &mut views);
+        let pad_events = pad.read()?;
+        if !pad_events.is_empty() {
+            scrolling.stop();
+        }
+        focus.update(&pad_events, pressing_event, &mut views);
 
         if mem::take(&mut views.have_changed) {
             drawings_left = DRAWINGS_PER_CHANGE;

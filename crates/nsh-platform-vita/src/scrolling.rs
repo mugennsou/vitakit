@@ -76,26 +76,30 @@ impl Scrolling {
         }
     }
 
+    /// The content stays where it is, if it slides.
+    pub fn stop(&mut self) {
+        self.slide = None;
+    }
+
     fn touch(&mut self, x: f32, y: f32, views: &Views) -> bool {
+        let stopped_slide = self.slide.take();
+
         let touched_place = views.find_front_place(x, y);
         let Some(scroll_view) = touched_place.and_then(|place| place.scroll_view) else {
             return false;
         };
 
-        // A finger on content that slides stops it, and can drag it at once.
-        let stops_slide = self
-            .slide
-            .take_if(|slide| slide.scroll_view == scroll_view)
-            .is_some();
+        // A finger on content that was sliding can drag it at once.
+        let was_sliding = stopped_slide.is_some_and(|slide| slide.scroll_view == scroll_view);
         self.finger = Some(Finger {
             scroll_view,
             start_y: y,
             y,
             moves: collections::VecDeque::new(),
-            is_dragging: stops_slide,
+            is_dragging: was_sliding,
         });
 
-        stops_slide
+        was_sliding
     }
 
     fn follow_finger(&mut self, y: f32, views: &mut Views) -> bool {

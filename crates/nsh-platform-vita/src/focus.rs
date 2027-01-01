@@ -118,7 +118,7 @@ impl Focus {
 
     fn press_button(&mut self, button: PadButton, places: &[Place], views: &mut Views) {
         // The view that is held down keeps the focus until it is released.
-        if self.pressed_with.is_some() {
+        if self.pressed_with.is_some() || self.waiting_finger.is_some() {
             return;
         }
         self.nsh
@@ -129,7 +129,14 @@ impl Focus {
             PadButton::Down => self.move_to(0.0, 1.0, places, views),
             PadButton::Left => self.move_to(-1.0, 0.0, places, views),
             PadButton::Right => self.move_to(1.0, 0.0, places, views),
-            _ if button == self.confirm_button => self.press(PressedWith::ConfirmButton),
+            _ if button == self.confirm_button => {
+                let is_visible = places
+                    .iter()
+                    .any(|place| Some(place.id) == self.view && place.is_visible());
+                if is_visible {
+                    self.press(PressedWith::ConfirmButton);
+                }
+            }
             _ => {}
         }
     }
@@ -183,17 +190,19 @@ impl Focus {
         self.press(PressedWith::Finger);
     }
 
-    /// The press ends without counting when the finger leaves the view.
+    /// A press ends without counting when the finger leaves the view, and one that has not started
+    /// yet never will.
     fn check_finger(&mut self, x: f32, y: f32, places: &[Place]) {
-        if self.pressed_with != Some(PressedWith::Finger) {
-            return;
-        }
+        let pressed_view = match &self.waiting_finger {
+            Some(finger) => Some(finger.view),
+            None => self.view,
+        };
 
         let is_on_view = places
             .iter()
-            .any(|place| Some(place.id) == self.view && place.contains(x, y));
+            .any(|place| Some(place.id) == pressed_view && place.contains(x, y));
         if !is_on_view {
-            self.end_press();
+            self.cancel_touch();
         }
     }
 
@@ -279,6 +288,12 @@ fn find_closest<'a>(
     let mut closest = None;
     let mut closest_distance = f32::INFINITY;
     for place in places {
+        // What is hidden in another view that scrolls may seem close, but the user cannot see it.
+        let can_scroll_there = place.scroll_view == from.scroll_view;
+        if !place.is_visible() && !can_scroll_there {
+            continue;
+        }
+
         if let Some(distance) = find_distance(from, place, direction_x, direction_y)
             && distance < closest_distance
         {
@@ -311,7 +326,10 @@ fn find_distance(from: &Place, to: &Place, direction_x: f32, direction_y: f32) -
     // The center of the other view has to be past the edge of this one.
     let ahead = x * direction_x + y * direction_y;
     let edge = (from.width * direction_x + from.height * direction_y).abs() / 2.0;
-    let screen = vitakit_gxm::SCREEN_WIDTH as f32;
+    let screen = match direction_x == 0.0 {
+        true => vitakit_gxm::SCREEN_HEIGHT as f32,
+        false => vitakit_gxm::SCREEN_WIDTH as f32,
+    };
     if ahead <= edge || ahead > screen {
         return None;
     }
