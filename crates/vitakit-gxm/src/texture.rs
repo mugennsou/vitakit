@@ -97,6 +97,11 @@ impl Texture {
         }
     }
 
+    /// How much memory the texture takes, in bytes. The system gives it 256 KB at least.
+    pub fn memory_size(&self) -> usize {
+        self.pixels.size as usize
+    }
+
     /// The GPU must not use the texture anymore.
     pub fn free(self) -> anyhow::Result<()> {
         self.pixels.free()
