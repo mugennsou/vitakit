@@ -294,7 +294,7 @@ dependencies = [
 [[package]]
 name = "cap-std"
 version = "4.0.3"
-source = "git+ssh://git@github.com/mugennsou/vitakit.git?branch=vendor%2Fnsh-for-vita#ef0e06965ff20d2a3f95777eeb60f691a933d580"
+source = "git+https://github.com/mugennsou/vitakit.git?branch=vendor%2Fnsh-for-vita#ef0e06965ff20d2a3f95777eeb60f691a933d580"
 dependencies = [
  "cap-std 4.0.3 (registry+https://github.com/rust-lang/crates.io-index)",
 ]
@@ -1388,7 +1388,7 @@ dependencies = [
 [[package]]
 name = "nsh-base"
 version = "0.11.1"
-source = "git+ssh://git@github.com/mugennsou/vitakit.git?branch=vendor%2Fnsh-for-vita#ef0e06965ff20d2a3f95777eeb60f691a933d580"
+source = "git+https://github.com/mugennsou/vitakit.git?branch=vendor%2Fnsh-for-vita#ef0e06965ff20d2a3f95777eeb60f691a933d580"
 dependencies = [
  "chrono",
  "html5ever",
@@ -1407,9 +1407,9 @@ dependencies = [
 [[package]]
 name = "nsh-core"
 version = "0.11.1"
-source = "git+ssh://git@github.com/mugennsou/vitakit.git?branch=vendor%2Fnsh-for-vita#ef0e06965ff20d2a3f95777eeb60f691a933d580"
+source = "git+https://github.com/mugennsou/vitakit.git?branch=vendor%2Fnsh-for-vita#ef0e06965ff20d2a3f95777eeb60f691a933d580"
 dependencies = [
- "cap-std 4.0.3 (git+ssh://git@github.com/mugennsou/vitakit.git?branch=vendor%2Fnsh-for-vita)",
+ "cap-std 4.0.3 (git+https://github.com/mugennsou/vitakit.git?branch=vendor%2Fnsh-for-vita)",
  "crc32fast",
  "httpdate",
  "imagesize",
@@ -1437,7 +1437,7 @@ dependencies = [
 [[package]]
 name = "nsh-engine"
 version = "0.11.1"
-source = "git+ssh://git@github.com/mugennsou/vitakit.git?branch=vendor%2Fnsh-for-vita#ef0e06965ff20d2a3f95777eeb60f691a933d580"
+source = "git+https://github.com/mugennsou/vitakit.git?branch=vendor%2Fnsh-for-vita#ef0e06965ff20d2a3f95777eeb60f691a933d580"
 dependencies = [
  "crossbeam-channel",
  "env_filter",
@@ -1455,7 +1455,7 @@ dependencies = [
 [[package]]
 name = "nsh-macros"
 version = "0.11.1"
-source = "git+ssh://git@github.com/mugennsou/vitakit.git?branch=vendor%2Fnsh-for-vita#ef0e06965ff20d2a3f95777eeb60f691a933d580"
+source = "git+https://github.com/mugennsou/vitakit.git?branch=vendor%2Fnsh-for-vita#ef0e06965ff20d2a3f95777eeb60f691a933d580"
 dependencies = [
  "imagesize",
  "proc-macro2",
@@ -1825,7 +1825,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "ring"
 version = "0.17.14"
-source = "git+ssh://git@github.com/mugennsou/vitakit.git?branch=vendor%2Fring-for-vita#ef5de6010b60ca2ce0d114d847b7ace1d1639d11"
+source = "git+https://github.com/mugennsou/vitakit.git?branch=vendor%2Fring-for-vita#ef5de6010b60ca2ce0d114d847b7ace1d1639d11"
 dependencies = [
  "cc",
  "cfg-if",

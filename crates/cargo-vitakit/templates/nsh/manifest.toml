@@ -11,10 +11,10 @@ title = "{name}"
 [dependencies]
 anyhow = "1"
 log = "0.4"
-nsh-core = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita" }
-nsh-platform-vita = { git = "ssh://git@github.com/mugennsou/vitakit.git" }
+nsh-core = { git = "https://github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita" }
+nsh-platform-vita = { git = "https://github.com/mugennsou/vitakit.git" }
 
 # Encrypts connections to the internet. Its C code is already compiled for the Vita. In a workspace,
 # this has to be in the Cargo.toml of the workspace instead.
 [patch.crates-io]
-ring = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/ring-for-vita" }
+ring = { git = "https://github.com/mugennsou/vitakit.git", branch = "vendor/ring-for-vita" }

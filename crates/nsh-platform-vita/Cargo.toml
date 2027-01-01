@@ -11,8 +11,8 @@ cosmic-text = { version = "0.19", default-features = false, features = ["no_std"
 etagere = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 log = "0.4"
-nsh-core = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita" }
-nsh-engine = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita", default-features = false }
+nsh-core = { git = "https://github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita" }
+nsh-engine = { git = "https://github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita", default-features = false }
 tokio = { version = "1", default-features = false, features = ["rt"] }
 url = "2"
 vitakit-fonts = { path = "../vitakit-fonts" }

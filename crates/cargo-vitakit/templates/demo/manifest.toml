@@ -11,7 +11,7 @@ title = "{name}"
 [dependencies]
 anyhow = "1"
 log = "0.4"
-vitakit-fonts = { git = "ssh://git@github.com/mugennsou/vitakit.git" }
-vitakit-gxm = { git = "ssh://git@github.com/mugennsou/vitakit.git" }
-vitakit-input = { git = "ssh://git@github.com/mugennsou/vitakit.git" }
-vitakit-log = { git = "ssh://git@github.com/mugennsou/vitakit.git" }
+vitakit-fonts = { git = "https://github.com/mugennsou/vitakit.git" }
+vitakit-gxm = { git = "https://github.com/mugennsou/vitakit.git" }
+vitakit-input = { git = "https://github.com/mugennsou/vitakit.git" }
+vitakit-log = { git = "https://github.com/mugennsou/vitakit.git" }

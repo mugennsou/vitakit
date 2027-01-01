@@ -47,11 +47,11 @@ const SYSTEM_LIBRARIES: [&str; 12] = [
 const REPLACED_PACKAGES: [(&str, &str); 2] = [
     (
         "ring",
-        r#"ring = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/ring-for-vita" }"#,
+        r#"ring = { git = "https://github.com/mugennsou/vitakit.git", branch = "vendor/ring-for-vita" }"#,
     ),
     (
         "libsqlite3-sys",
-        r#"libsqlite3-sys = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/sqlite-for-vita" } # for rusqlite 0.44"#,
+        r#"libsqlite3-sys = { git = "https://github.com/mugennsou/vitakit.git", branch = "vendor/sqlite-for-vita" } # for rusqlite 0.44"#,
     ),
 ];
 
