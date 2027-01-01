@@ -145,7 +145,8 @@ fn show_borders_and_shadows(gpu: &mut vitakit_gxm::Gpu) -> anyhow::Result<()> {
     };
 
     let mut shapes = vec![rectangle(0.0, 0.0, 960.0, 544.0, white)];
-    for (rectangle, blur, thickness) in [(sharp, 8.0, 1.0), (round, 24.0, 4.0), (circle, 60.0, 60.0)]
+    for (rectangle, blur, thickness) in
+        [(sharp, 8.0, 1.0), (round, 24.0, 4.0), (circle, 60.0, 60.0)]
     {
         // Lower than the rectangle, as if the light came from above.
         let shadow = Rectangle {
