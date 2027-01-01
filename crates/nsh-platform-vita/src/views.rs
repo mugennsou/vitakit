@@ -1,6 +1,7 @@
 //! The views of the app, as NSH last described them.
 
 mod pages;
+mod scroll_bar;
 mod shapes;
 
 use std::{collections, sync::Arc, time};
@@ -13,6 +14,7 @@ use crate::{
     pictures::Pictures,
     text::{GlyphPictures, TextBlock, VitaTextEngine},
     text_inputs::TextInput,
+    views::scroll_bar::ScrollBar,
 };
 
 /// How much is shown above or below a view that is scrolled to, in pixels. It tells the user that
@@ -102,6 +104,14 @@ struct Scroll {
     offset: f32,
     /// How many times NSH scrolled. NSH wants to know which of its requests an offset includes.
     requests: u32,
+    bar: ScrollBar,
+}
+
+/// What is drawn on the screen, each in front of the one before.
+enum Layer {
+    View(Place),
+    /// The bar of a view that scrolls. The place is that of the view.
+    ScrollBar(Place),
 }
 
 /// Where a view is on the screen.
@@ -172,14 +182,13 @@ impl Views {
             }
             nsh_core::MountItem::Frame { id, frame } => {
                 self.view(id)?.frame = frame;
-                // A view that gets larger can have less to scroll.
-                self.scroll_by(id, 0.0);
+                self.update_scroll(id);
             }
             nsh_core::MountItem::ScrollContent { id, size } => {
                 if let Some(scroll) = &mut self.view(id)?.scroll {
                     scroll.content_height = size.height.0;
                 }
-                self.scroll_by(id, 0.0);
+                self.update_scroll(id);
             }
             nsh_core::MountItem::ScrollBy { id, dy, .. } => {
                 self.scroll_on_request(id, self.find_offset(id) + dy.0)?;
@@ -190,14 +199,19 @@ impl Views {
             } => {
                 self.scroll_on_request(id, y.0)?;
             }
-            // The bar that shows how far the user scrolled is not drawn yet.
             nsh_core::MountItem::ScrollConfig {
+                id,
                 horizontal: false,
+                scrollbar_visible,
                 scroll_value: None,
                 pull_value: None,
                 mirrored: false,
                 ..
-            } => {}
+            } => {
+                if let Some(scroll) = &mut self.view(id)?.scroll {
+                    scroll.bar.is_turned_off = !scrollbar_visible;
+                }
+            }
             nsh_core::MountItem::ViewStyle { id, style } if is_supported(&style) => {
                 let view = self.view(id)?;
                 view.background = style.background_color;
@@ -339,16 +353,35 @@ impl Views {
 
     /// What to draw, from back to front.
     pub fn shapes(&mut self) -> anyhow::Result<Vec<vitakit_gxm::Shape<'_>>> {
-        let mut places = self.places();
-        places.retain(|place| {
-            let shadow_reach = self.views[&place.id].find_shadow_reach();
-
-            place.is_near(shadow_reach)
+        let mut layers = self.layers();
+        layers.retain(|layer| match layer {
+            Layer::View(place) => place.is_near(self.views[&place.id].find_shadow_reach()),
+            Layer::ScrollBar(place) => place.is_visible(),
         });
 
+        self.prepare_pictures(&layers)?;
+
+        let mut shapes = Vec::new();
+        for layer in &layers {
+            match layer {
+                Layer::View(place) => shapes.extend(self.view_shapes(place)?),
+                Layer::ScrollBar(place) => shapes.extend(self.scroll_bar_shapes(place)),
+            }
+        }
+
+        Ok(shapes)
+    }
+
+    /// Gets the textures ready for all texts and pictures that are drawn now.
+    fn prepare_pictures(&mut self, layers: &[Layer]) -> anyhow::Result<()> {
         self.glyph_pictures.start_screen();
         self.pictures.start_screen();
-        for place in &places {
+
+        for layer in layers {
+            let Layer::View(place) = layer else {
+                continue;
+            };
+
             let view = &self.views[&place.id];
             if let Some(text) = &view.text {
                 self.glyph_pictures.prepare(text_block(&text.layout)?)?;
@@ -359,42 +392,55 @@ impl Views {
             }
         }
 
-        let mut shapes = Vec::new();
-        for place in &places {
-            let view = &self.views[&place.id];
-            shapes.push(vitakit_gxm::Shape::Clip(place.clip));
+        Ok(())
+    }
 
-            let first_of_view = shapes.len();
-            shapes.extend(shapes::find_shadows(view, place));
-            shapes.push(shapes::find_background(view, place));
+    /// A view without its children.
+    fn view_shapes(&self, place: &Place) -> anyhow::Result<Vec<vitakit_gxm::Shape<'_>>> {
+        let view = &self.views[&place.id];
 
-            if let Some(image) = &view.image
-                && let Some(picture) =
-                    self.pictures
-                        .find(&image.uri, image.resize_mode, place.width, place.height)
-            {
-                shapes.push(shapes::find_image(view, place, image, picture));
+        let mut shapes = vec![vitakit_gxm::Shape::Clip(place.clip)];
+        shapes.extend(shapes::find_shadows(view, place));
+        shapes.push(shapes::find_background(view, place));
+
+        if let Some(image) = &view.image
+            && let Some(picture) =
+                self.pictures
+                    .find(&image.uri, image.resize_mode, place.width, place.height)
+        {
+            shapes.push(shapes::find_image(view, place, image, picture));
+        }
+
+        shapes.extend(shapes::find_borders(view, place));
+
+        if let Some(text) = &view.text {
+            let block = text_block(&text.layout)?;
+            let x = place.x + text.start.x.0;
+            let y = place.y + text.start.y.0;
+            if view.input.is_some() {
+                // What the user wrote can be longer than the view.
+                shapes.push(vitakit_gxm::Shape::Clip(place.clip.overlap(&place.area())));
             }
+            shapes.extend(self.glyph_pictures.show(block, x, y));
+        }
 
-            shapes.extend(shapes::find_borders(view, place));
-
-            if let Some(text) = &view.text {
-                let block = text_block(&text.layout)?;
-                let x = place.x + text.start.x.0;
-                let y = place.y + text.start.y.0;
-                if view.input.is_some() {
-                    // What the user wrote can be longer than the view.
-                    shapes.push(vitakit_gxm::Shape::Clip(place.clip.overlap(&place.area())));
-                }
-                shapes.extend(self.glyph_pictures.show(block, x, y));
-            }
-
-            for shape in &mut shapes[first_of_view..] {
-                shapes::fade(shape, place.opacity);
-            }
+        for shape in &mut shapes {
+            shapes::fade(shape, place.opacity);
         }
 
         Ok(shapes)
+    }
+
+    /// The bar of the view that scrolls at this place.
+    fn scroll_bar_shapes(&self, place: &Place) -> Vec<vitakit_gxm::Shape<'static>> {
+        let Some(scroll) = &self.views[&place.id].scroll else {
+            return Vec::new();
+        };
+
+        vec![
+            vitakit_gxm::Shape::Clip(place.clip),
+            scroll_bar::find_shape(scroll, place),
+        ]
     }
 
     pub fn find_input(&mut self, id: nsh_core::NodeId) -> Option<&mut TextInput> {
@@ -421,6 +467,30 @@ impl Views {
         Ok(())
     }
 
+    /// Has to be called for each screen. Lets the scroll bars disappear that are not needed anymore.
+    pub fn fade_scroll_bars(&mut self) {
+        for view in self.views.values_mut() {
+            if let Some(scroll) = &mut view.scroll
+                && scroll.bar.fade()
+            {
+                self.have_changed = true;
+            }
+        }
+    }
+
+    /// Has to be called when a view that may scroll, or its content, has a new size.
+    fn update_scroll(&mut self, id: nsh_core::NodeId) {
+        // A view that gets larger can have less to scroll.
+        self.scroll_by(id, 0.0);
+
+        if let Some(view) = self.views.get_mut(&id) {
+            let is_bar_needed = view.max_offset() > 0.0;
+            if let Some(scroll) = &mut view.scroll {
+                scroll.bar.set_needed(is_bar_needed);
+            }
+        }
+    }
+
     fn find_offset(&self, id: nsh_core::NodeId) -> f32 {
         let scroll = self.views.get(&id).and_then(|view| view.scroll.as_ref());
 
@@ -442,6 +512,7 @@ impl Views {
         }
 
         scroll.offset = new_offset;
+        scroll.bar.show();
         self.have_changed = true;
         self.report_offset(id);
 
@@ -508,9 +579,19 @@ impl Views {
             .with_context(|| format!("NSH changed the view {id:?}, which does not exist"))
     }
 
-    /// Where all views are, from back to front: a view, and then its children in front of it.
-    /// Dialogs are in front of everything else.
+    /// Where all views are, from back to front.
     fn places(&self) -> Vec<Place> {
+        let places = self.layers().into_iter().filter_map(|layer| match layer {
+            Layer::View(place) => Some(place),
+            Layer::ScrollBar(_) => None,
+        });
+
+        places.collect()
+    }
+
+    /// From back to front: a view, then its children in front of it, and then its scroll bar.
+    /// Dialogs are in front of everything else.
+    fn layers(&self) -> Vec<Layer> {
         let root = Place {
             id: nsh_core::ROOT_ID,
             pressed_view: None,
@@ -524,34 +605,41 @@ impl Views {
             height: vitakit_gxm::SCREEN_HEIGHT as f32,
         };
 
-        let mut places = Vec::new();
-        self.add_places(root.clone(), &mut places);
+        let mut layers = Vec::new();
+        self.add_layers(root.clone(), &mut layers);
         for dialog in &self.dialogs {
             if self.is_dialog_open(*dialog) {
                 let place = Place {
                     id: *dialog,
                     ..root.clone()
                 };
-                self.add_places(place, &mut places);
+                self.add_layers(place, &mut layers);
             }
         }
 
-        places
+        layers
     }
 
-    /// Adds the place of a view and then those of its children.
-    fn add_places(&self, place: Place, places: &mut Vec<Place>) {
-        let children = &self.views[&place.id].children;
-        let child_places: Vec<Place> = children
+    fn add_layers(&self, place: Place, layers: &mut Vec<Layer>) {
+        let view = &self.views[&place.id];
+        let child_places: Vec<Place> = view
+            .children
             .iter()
             .filter(|child| self.views[child].is_shown_in_parent())
             .map(|child| self.find_place(*child, &place))
             .collect();
 
-        places.push(place);
+        let has_scroll_bar = view
+            .scroll
+            .as_ref()
+            .is_some_and(|scroll| scroll.bar.is_visible());
+        let scroll_bar = has_scroll_bar.then(|| Layer::ScrollBar(place.clone()));
+
+        layers.push(Layer::View(place));
         for child_place in child_places {
-            self.add_places(child_place, places);
+            self.add_layers(child_place, layers);
         }
+        layers.extend(scroll_bar);
     }
 
     fn find_place(&self, id: nsh_core::NodeId, parent: &Place) -> Place {

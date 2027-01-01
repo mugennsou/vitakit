@@ -137,6 +137,7 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
         }
 
         let is_scrolling = scrolling.update(touch_event, &mut views);
+        views.fade_scroll_bars();
         let pressing_event = touch_event.filter(|_| !is_scrolling);
         if is_scrolling {
             focus.cancel_touch();
