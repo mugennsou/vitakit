@@ -6,6 +6,7 @@
 mod buttons;
 mod changes;
 mod focus;
+mod focus_when_shown;
 mod network;
 mod pictures;
 mod scrolling;
@@ -26,6 +27,7 @@ use vitakit_fonts::Fonts;
 use vitakit_input::{Pad, TouchEvent, TouchScreen};
 
 pub use buttons::{ActiveButton, ButtonListener, active_buttons, press_button};
+pub use focus_when_shown::FocusWhenShown;
 pub use vitakit_input::PadButton;
 
 use crate::{

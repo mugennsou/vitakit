@@ -3,7 +3,7 @@
 //! of the screen, it shows what the buttons of the Vita do at the moment.
 
 use nsh_core::{element, prelude::*, storage::Storage};
-use nsh_platform_vita::{ButtonListener, PadButton};
+use nsh_platform_vita::{ButtonListener, FocusWhenShown, PadButton};
 
 const TEXT_COLOR: u32 = 0xcdd6f4;
 const BUTTON_COLOR: u32 = 0x45475a;
@@ -191,10 +191,6 @@ fn question(
     on_yes: impl Fn() + 'static,
     close: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
-    // Nothing changes if the user presses the confirm button too often.
-    let no_button = element::element_ref();
-    element::after_render(move || no_button.focus());
-
     nsh_base::dialog().on_close(close).child(
         view()
             .flex_1()
@@ -215,7 +211,8 @@ fn question(
                             .text_color(rgb(TEXT_COLOR)),
                     )
                     .child(button(|| "改".into(), on_yes))
-                    .child(button(|| "不改".into(), close).element_ref(&no_button)),
+                    // Nothing changes if the user presses the confirm button too often.
+                    .child(button(|| "不改".into(), close).focus_when_shown()),
             ),
     )
 }
