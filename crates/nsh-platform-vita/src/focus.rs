@@ -161,6 +161,19 @@ impl Focus {
         pressed_view
     }
 
+    /// Has to be called after the app has changed something. Moves the focus to the view that the app
+    /// has asked for, if the user can reach it. Otherwise the focus stays where it is.
+    pub fn follow_app(&mut self, views: &mut Views, scrolling: &mut Scrolling) {
+        let Some(view) = views.requested_focus.take() else {
+            return;
+        };
+
+        let places = find_focusable(&views.pressable_places());
+        if let Some(place) = places.iter().find(|place| place.id == view) {
+            self.move_to_place(place, views, scrolling);
+        }
+    }
+
     /// Has to be called when the user touches the screen, with the place in front there.
     pub fn hide(&mut self, touched_place: Option<Place>) {
         let keeps_focus = touched_place.is_some_and(|place| place.keeps_focus);

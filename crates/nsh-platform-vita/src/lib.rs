@@ -117,6 +117,7 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
         if views.have_changed {
             views.update_pages();
         }
+        focus.follow_app(&mut views, &mut scrolling);
 
         views.receive_pictures(&gpu)?;
 

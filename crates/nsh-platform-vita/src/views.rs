@@ -29,6 +29,8 @@ pub struct Views {
     text_engine: VitaTextEngine,
     /// Tells NSH where the user scrolled to.
     nsh: nsh_engine::EngineControl,
+    /// The view that the app wants to have the focus. Whoever moves the focus there takes this.
+    pub requested_focus: Option<nsh_core::NodeId>,
     /// Whether the screen looks different now. Whoever draws it sets this back.
     pub have_changed: bool,
 }
@@ -139,6 +141,7 @@ impl Views {
             text_engine,
             pictures,
             nsh,
+            requested_focus: None,
             have_changed: false,
         }
     }
@@ -271,6 +274,11 @@ impl Views {
                 view.long_press_delay = props.long_press_delay;
                 view.never_gets_focus = props.focusable == Some(false);
             }
+            // The view may be new, and still without a place on the screen.
+            nsh_core::MountItem::Command {
+                id,
+                command: nsh_core::Command::Focus,
+            } => self.requested_focus = Some(id),
             // The states in which the view looks different, such as pressed. `focus` tells NSH
             // about them without being asked. Only hovering is left out, as the Vita has no mouse.
             nsh_core::MountItem::TrackStates { .. } => {}

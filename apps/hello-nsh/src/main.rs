@@ -191,6 +191,10 @@ fn question(
     on_yes: impl Fn() + 'static,
     close: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
+    // Nothing changes if the user presses the confirm button too often.
+    let no_button = element::element_ref();
+    element::after_render(move || no_button.focus());
+
     nsh_base::dialog().on_close(close).child(
         view()
             .flex_1()
@@ -211,7 +215,7 @@ fn question(
                             .text_color(rgb(TEXT_COLOR)),
                     )
                     .child(button(|| "改".into(), on_yes))
-                    .child(button(|| "不改".into(), close)),
+                    .child(button(|| "不改".into(), close).element_ref(&no_button)),
             ),
     )
 }
