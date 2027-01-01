@@ -10,6 +10,10 @@ const SIDEWAYS_FACTOR: f32 = 3.0;
 /// Small, so that it only decides between views that are equally far otherwise.
 const CENTER_FACTOR: f32 = 0.01;
 
+/// Views next to each other may share their edge, or overlap a little because of rounding. That does
+/// not put one straight ahead of the other. In pixels.
+const SHARED_EDGE: f32 = 1.0;
+
 /// How far it is to a view. Any view that is straight ahead counts as closer than one that is not.
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
 struct Distance {
@@ -65,16 +69,16 @@ fn find_distance(from: &Place, to: &Place, direction_x: f32, direction_y: f32) -
     // the other, even if one is much wider.
     let space_x = x.abs() - (from.width + to.width) / 2.0;
     let space_y = y.abs() - (from.height + to.height) / 2.0;
-    let sideways = match direction_x == 0.0 {
-        true => space_x.max(0.0),
-        false => space_y.max(0.0),
+    let space = match direction_x == 0.0 {
+        true => space_x,
+        false => space_y,
     };
 
     // Of two views that are equally far, the one whose center is closer wins.
     let center_offset = (x * direction_y).abs() + (y * direction_x).abs();
 
     Some(Distance {
-        is_to_the_side: sideways > 0.0,
-        length: ahead + sideways * SIDEWAYS_FACTOR + center_offset * CENTER_FACTOR,
+        is_to_the_side: space > -SHARED_EDGE,
+        length: ahead + space.max(0.0) * SIDEWAYS_FACTOR + center_offset * CENTER_FACTOR,
     })
 }
