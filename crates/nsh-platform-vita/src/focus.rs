@@ -191,6 +191,23 @@ impl Focus {
         true
     }
 
+    /// The same for the events of the buttons that the app pressed, such as when the user taps a
+    /// hint. They work without showing the focus, unless the user has scrolled away from it. Then
+    /// they would reach a view that the user does not see.
+    pub fn show_again_for_app(
+        &mut self,
+        app_events: &mut Vec<PadEvent>,
+        views: &Views,
+        scrolling: &Scrolling,
+    ) -> bool {
+        let places = find_focusable(&views.pressable_places());
+        if self.find_view_near_user(&places).is_none() {
+            return false;
+        }
+
+        self.show_again(app_events, views, scrolling)
+    }
+
     /// Tells NSH whether the view has the focus.
     fn show_state(&self) {
         if let Some(view) = self.view {
@@ -310,7 +327,7 @@ impl Focus {
         }
     }
 
-    /// The same for a finger that does not press yet.
+    /// A finger that is still waiting to press stops waiting if its view is gone or covered by now.
     fn check_waiting_finger(&mut self, places: &[Place]) {
         self.waiting_finger
             .take_if(|finger| !places.iter().any(|place| place.id == finger.view));

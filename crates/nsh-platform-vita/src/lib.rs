@@ -144,8 +144,10 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
             scrolling.stop_sliding();
         }
 
-        let was_hidden = focus.show_again(&mut pad_events, &views, &scrolling);
-        pad_events.extend(buttons::take_app_events());
+        let mut app_events = buttons::take_app_events();
+        let was_away = focus.show_again_for_app(&mut app_events, &views, &scrolling);
+        let was_hidden = focus.show_again(&mut pad_events, &views, &scrolling) || was_away;
+        pad_events.extend(app_events);
         pad_events = buttons.update(pad_events, &focus, was_hidden, &views);
         let pressed_view = focus.update(&pad_events, pressing_event, &mut views, &mut scrolling);
         if let Some(view) = pressed_view {
