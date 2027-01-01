@@ -9,6 +9,7 @@ use anyhow::Context as _;
 use nsh_core::navigation;
 
 use crate::{
+    buttons,
     pictures::Pictures,
     text::{GlyphPictures, TextBlock, VitaTextEngine},
     text_inputs::TextInput,
@@ -51,6 +52,8 @@ struct View {
     input: Option<Box<TextInput>>,
     /// Whether the app wants to know when the user presses the view.
     is_pressable: bool,
+    /// Whether the app has code for buttons of the Vita that are pressed on the view or inside it.
+    listens_to_buttons: bool,
     /// The app does not let the user press the view at the moment.
     is_disabled: bool,
     /// Neither the view nor its children are shown.
@@ -250,7 +253,9 @@ impl Views {
             nsh_core::MountItem::Events { id, events }
                 if are_supported(events, self.view(id)?.kind) =>
             {
-                self.view(id)?.is_pressable = events.contains(nsh_core::EventKind::Press);
+                let view = self.view(id)?;
+                view.is_pressable = events.contains(nsh_core::EventKind::Press);
+                view.listens_to_buttons = events.contains(buttons::QUESTION);
             }
             nsh_core::MountItem::ViewProps { id, props } if are_supported_props(&props) => {
                 self.view(id)?.is_disabled = props.disabled;
@@ -581,6 +586,7 @@ impl Default for View {
             image: None,
             input: None,
             is_pressable: false,
+            listens_to_buttons: false,
             is_disabled: false,
             is_hidden: style.hidden,
             is_away: false,
@@ -723,10 +729,15 @@ fn is_supported(style: &nsh_core::ViewStyle) -> bool {
     *style == supported_part && has_supported_effects && has_solid_borders
 }
 
-/// Whether an app only wants to know about events that `focus` sends. It sends them to views
-/// that can be pressed.
+/// Whether an app only wants to know about events that `buttons` and `focus` send. `focus` sends
+/// them to views that can be pressed.
 fn are_supported(events: nsh_core::EventMask, kind: nsh_core::ViewKind) -> bool {
     let mut other_events = events;
+    other_events.set(buttons::QUESTION, false);
+    if other_events.is_empty() {
+        return true;
+    }
+
     match kind {
         nsh_core::ViewKind::Input => {
             other_events.set(nsh_core::EventKind::ChangeText, false);
@@ -751,7 +762,7 @@ fn are_supported(events: nsh_core::EventMask, kind: nsh_core::ViewKind) -> bool 
 
     let can_get_focus = is_pressable || kind == nsh_core::ViewKind::Input;
 
-    events.is_empty() || (can_get_focus && other_events.is_empty())
+    can_get_focus && other_events.is_empty()
 }
 
 fn are_supported_props(props: &nsh_core::ViewProps) -> bool {

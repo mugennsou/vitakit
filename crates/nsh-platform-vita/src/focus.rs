@@ -40,7 +40,7 @@ pub struct Focus {
     /// The button that presses the view with the focus.
     confirm_button: PadButton,
     /// The view with the focus. None if the app has no view that can be pressed.
-    view: Option<nsh_core::NodeId>,
+    pub view: Option<nsh_core::NodeId>,
     /// The views that had the focus before, the newest last.
     earlier_views: Vec<nsh_core::NodeId>,
     /// What holds the view down at the moment.
@@ -116,6 +116,11 @@ impl Focus {
         pressed_view
     }
 
+    /// Whether a button or a finger is on a view at the moment.
+    pub fn is_holding_view(&self) -> bool {
+        self.pressed_with.is_some() || self.waiting_finger.is_some()
+    }
+
     /// Has to be called when the finger turns out to scroll.
     pub fn cancel_touch(&mut self) {
         self.waiting_finger = None;
@@ -147,7 +152,7 @@ impl Focus {
         scrolling: &mut Scrolling,
     ) {
         // The view that is held down keeps the focus until it is released.
-        if self.pressed_with.is_some() || self.waiting_finger.is_some() {
+        if self.is_holding_view() {
             return;
         }
         self.nsh

@@ -1,7 +1,9 @@
 //! Shows what NSH can do on the Vita: a picture, a text that the user can change, a number
-//! with buttons that change it, and a long list whose rows open a page with a dialog.
+//! with buttons that change it, and a long list whose rows open a page with a dialog. At the bottom
+//! of the screen, it shows what the buttons of the Vita do at the moment.
 
 use nsh_core::{element, prelude::*, storage::Storage};
+use nsh_platform_vita::{ActiveButton, ButtonListener, PadButton};
 
 const TEXT_COLOR: u32 = 0xcdd6f4;
 const BUTTON_COLOR: u32 = 0x45475a;
@@ -17,16 +19,50 @@ fn HelloNsh() -> impl IntoElement {
     log::info!("数字从 {} 开始", number.get());
 
     // The button that cancels goes back to the page below.
-    nsh_base::nav_stack()
+    let pages = nsh_base::nav_stack()
         .flex_1()
-        .child(nsh_base::nav_page().child(home(number, opened_row)))
+        .child(
+            nsh_base::nav_page()
+                .on_button(PadButton::Triangle, "归零", move || number.set(0))
+                .child(home(number, opened_row)),
+        )
         .child(element::dynamic(move || {
             opened_row.get().map(|row| {
                 nsh_base::nav_page()
                     .on_dismiss(move || opened_row.set(None))
                     .child(details(row, number))
             })
-        }))
+        }));
+
+    view().flex_1().child(pages).child(button_hints())
+}
+
+/// A line that shows what the buttons of the Vita do at the moment.
+fn button_hints() -> impl IntoElement {
+    let buttons = nsh_platform_vita::active_buttons();
+    let hints = move || {
+        let hints: Vec<String> = buttons.get().iter().map(button_hint).collect();
+
+        hints.join("　")
+    };
+
+    view()
+        .h(px(44.0))
+        .px(px(24.0))
+        .bg(rgb(0x181825))
+        .child(text(hints).text_size(px(22.0)).text_color(rgb(TEXT_COLOR)))
+}
+
+fn button_hint(active_button: &ActiveButton) -> String {
+    let button = match active_button.button {
+        PadButton::Triangle => "△".into(),
+        PadButton::Square => "□".into(),
+        PadButton::Left => "←".into(),
+        PadButton::Right => "→".into(),
+        button => format!("{button:?}"),
+    };
+
+    format!("{button} {}", active_button.label)
 }
 
 fn home(number: Signal<i32>, opened_row: Signal<Option<i32>>) -> impl IntoElement {
@@ -91,10 +127,19 @@ fn details(row: i32, number: Signal<i32>) -> impl IntoElement {
                 .h(px(150.0))
                 .rounded(px(12.0)),
         )
-        .child(button(
-            move || format!("把数字改成 {row}"),
-            move || is_asking.set(true),
-        ))
+        .child(
+            // Left and right only change the number while this button has the focus.
+            button(
+                move || format!("把数字改成 {row}"),
+                move || is_asking.set(true),
+            )
+            .on_button(PadButton::Left, "减一", move || {
+                number.set(number.get() - 1)
+            })
+            .on_button(PadButton::Right, "加一", move || {
+                number.set(number.get() + 1)
+            }),
+        )
         .child(element::dynamic(move || {
             is_asking.get().then(|| {
                 let close = move || is_asking.set(false);
@@ -206,7 +251,7 @@ fn greeting() -> impl IntoElement {
 }
 
 /// Gray, blue when it is selected with the arrow buttons, and orange while it is pressed.
-fn button(label: impl Fn() -> String + 'static, on_press: impl Fn() + 'static) -> impl IntoElement {
+fn button(label: impl Fn() -> String + 'static, on_press: impl Fn() + 'static) -> View {
     view()
         .py(px(16.0))
         .items_center()

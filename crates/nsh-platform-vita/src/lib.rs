@@ -3,6 +3,7 @@
 //! NSH turns the app into views, and tells the platform how they change. The platform keeps
 //! the views and draws them. What it cannot draw yet ends the app with an error.
 
+mod buttons;
 mod changes;
 mod focus;
 mod network;
@@ -24,7 +25,11 @@ use nsh_core::{element, platform};
 use vitakit_fonts::Fonts;
 use vitakit_input::{Pad, TouchScreen};
 
+pub use buttons::{ActiveButton, ButtonListener, active_buttons};
+pub use vitakit_input::PadButton;
+
 use crate::{
+    buttons::Buttons,
     changes::ChangeSender,
     focus::Focus,
     network::Network,
@@ -80,6 +85,7 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
     );
     let mut pad = Pad::new()?;
     let mut touch_screen = TouchScreen::new()?;
+    let mut buttons = Buttons::new(engine.control());
     let mut focus = Focus::new(engine.control(), pad.confirm_button);
     let mut scrolling = Scrolling::new();
     let mut typing = Typing::new(engine.control());
@@ -115,6 +121,7 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
         if !pad_events.is_empty() {
             scrolling.stop_sliding();
         }
+        pad_events = buttons.update(pad_events, &focus, &views);
         let pressed_view = focus.update(&pad_events, pressing_event, &mut views, &mut scrolling);
         if let Some(view) = pressed_view {
             typing.start(view, &mut views);

@@ -46,6 +46,31 @@ impl Views {
         }
     }
 
+    /// The views that hear a button: the one with the focus and those around it, up to the page or
+    /// the dialog that they are on. The closest to the focus comes first. If no view has the focus,
+    /// only the page or the dialog hears it.
+    pub fn find_listening_views(
+        &self,
+        focused_view: Option<nsh_core::NodeId>,
+    ) -> Vec<nsh_core::NodeId> {
+        let mut listening_views = Vec::new();
+        let mut next = focused_view.or_else(|| self.find_front_page());
+        while let Some(id) = next
+            && let Some(view) = self.views.get(&id)
+        {
+            if view.listens_to_buttons && !view.is_disabled {
+                listening_views.push(id);
+            }
+
+            next = match view.kind {
+                nsh_core::ViewKind::Screen | nsh_core::ViewKind::Modal => None,
+                _ => view.parent,
+            };
+        }
+
+        listening_views
+    }
+
     /// The places that the user can reach: those in the dialog in front, or all if there is none.
     pub(super) fn front_places(&self) -> Vec<Place> {
         let mut places = self.places();
@@ -78,6 +103,18 @@ impl Views {
         }
 
         true
+    }
+
+    /// The page that the user sees, or the dialog in front if it has no pages.
+    fn find_front_page(&self) -> Option<nsh_core::NodeId> {
+        let front_places = self.front_places();
+        let page = front_places.iter().rfind(|place| {
+            let is_page = self.views[&place.id].kind == nsh_core::ViewKind::Screen;
+
+            is_page && place.is_visible()
+        });
+
+        page.or(front_places.first()).map(|place| place.id)
     }
 
     fn find_front_dialog(&self) -> Option<nsh_core::NodeId> {

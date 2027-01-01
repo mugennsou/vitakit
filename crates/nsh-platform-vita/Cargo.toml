@@ -13,7 +13,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 log = "0.4"
 nsh-core = { git = "https://github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita" }
 nsh-engine = { git = "https://github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita", default-features = false }
-tokio = { version = "1", default-features = false, features = ["rt"] }
+tokio = { version = "1", default-features = false, features = ["rt", "sync"] }
 url = "2"
 vitakit-fonts = { path = "../vitakit-fonts" }
 vitakit-gxm = { path = "../vitakit-gxm" }
