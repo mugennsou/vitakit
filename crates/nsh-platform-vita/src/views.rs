@@ -1,6 +1,8 @@
 //! The views of the app, as NSH last described them.
 
+mod drawing;
 mod pages;
+mod scroll;
 mod scroll_bar;
 mod shapes;
 
@@ -12,14 +14,10 @@ use nsh_core::{input, navigation};
 use crate::{
     buttons,
     pictures::Pictures,
-    text::{GlyphPictures, TextBlock, VitaTextEngine},
+    text::{GlyphPictures, VitaTextEngine},
     text_inputs::TextInput,
     views::scroll_bar::ScrollBar,
 };
-
-/// How much is shown above or below a view that is scrolled to, in pixels. It tells the user that
-/// there is more.
-const SCROLL_MARGIN: f32 = 40.0;
 
 pub struct Views {
     views: collections::HashMap<nsh_core::NodeId, View>,
@@ -83,7 +81,7 @@ struct View {
 }
 
 struct Text {
-    /// Always a [`TextBlock`], from our text engine.
+    /// Always a `TextBlock`, from our text engine.
     layout: nsh_core::TextLayout,
     /// Where the text starts in the view, which can have a padding.
     start: nsh_core::Point<nsh_core::Points>,
@@ -310,23 +308,6 @@ impl Views {
         Ok(())
     }
 
-    /// Scrolls down, or up if `distance` is negative, but not past the end of the content.
-    /// Returns whether the content moved.
-    pub fn scroll_by(&mut self, id: nsh_core::NodeId, distance: f32) -> bool {
-        self.scroll_to(id, self.find_offset(id) + distance)
-    }
-
-    /// How far to scroll until a view is fully visible. Below 0, it is further up.
-    pub fn find_hidden_distance(&self, place: &Place) -> f32 {
-        let hidden_above = place.clip.y - (place.y - SCROLL_MARGIN);
-        let hidden_below = place.y + place.height + SCROLL_MARGIN - place.clip.bottom();
-
-        match hidden_above > 0.0 {
-            true => -hidden_above,
-            false => hidden_below.max(0.0),
-        }
-    }
-
     /// How long a press of a view has to be to count as a long one. None if the app has no code for
     /// that.
     pub fn find_long_press_delay(&self, id: nsh_core::NodeId) -> Option<time::Duration> {
@@ -351,98 +332,6 @@ impl Views {
             .rfind(|place| place.contains(x, y))
     }
 
-    /// What to draw, from back to front.
-    pub fn shapes(&mut self) -> anyhow::Result<Vec<vitakit_gxm::Shape<'_>>> {
-        let mut layers = self.layers();
-        layers.retain(|layer| match layer {
-            Layer::View(place) => place.is_near(self.views[&place.id].find_shadow_reach()),
-            Layer::ScrollBar(place) => place.is_visible(),
-        });
-
-        self.prepare_pictures(&layers)?;
-
-        let mut shapes = Vec::new();
-        for layer in &layers {
-            match layer {
-                Layer::View(place) => shapes.extend(self.view_shapes(place)?),
-                Layer::ScrollBar(place) => shapes.extend(self.scroll_bar_shapes(place)),
-            }
-        }
-
-        Ok(shapes)
-    }
-
-    /// Gets the textures ready for all texts and pictures that are drawn now.
-    fn prepare_pictures(&mut self, layers: &[Layer]) -> anyhow::Result<()> {
-        self.glyph_pictures.start_screen();
-        self.pictures.start_screen();
-
-        for layer in layers {
-            let Layer::View(place) = layer else {
-                continue;
-            };
-
-            let view = &self.views[&place.id];
-            if let Some(text) = &view.text {
-                self.glyph_pictures.prepare(text_block(&text.layout)?)?;
-            }
-            if let Some(image) = &view.image {
-                self.pictures
-                    .prepare(&image.uri, image.resize_mode, place.width, place.height);
-            }
-        }
-
-        Ok(())
-    }
-
-    /// A view without its children.
-    fn view_shapes(&self, place: &Place) -> anyhow::Result<Vec<vitakit_gxm::Shape<'_>>> {
-        let view = &self.views[&place.id];
-
-        let mut shapes = vec![vitakit_gxm::Shape::Clip(place.clip)];
-        shapes.extend(shapes::find_shadows(view, place));
-        shapes.push(shapes::find_background(view, place));
-
-        if let Some(image) = &view.image
-            && let Some(picture) =
-                self.pictures
-                    .find(&image.uri, image.resize_mode, place.width, place.height)
-        {
-            shapes.push(shapes::find_image(view, place, image, picture));
-        }
-
-        shapes.extend(shapes::find_borders(view, place));
-
-        if let Some(text) = &view.text {
-            let block = text_block(&text.layout)?;
-            let x = place.x + text.start.x.0;
-            let y = place.y + text.start.y.0;
-            if view.input.is_some() {
-                // What the user wrote can be longer than the view.
-                shapes.push(vitakit_gxm::Shape::Clip(place.clip.overlap(&place.area())));
-            }
-            shapes.extend(self.glyph_pictures.show(block, x, y));
-        }
-
-        for shape in &mut shapes {
-            shapes::fade(shape, place.opacity);
-        }
-
-        Ok(shapes)
-    }
-
-    /// The bar of the view that scrolls at this place.
-    fn scroll_bar_shapes(&self, place: &Place) -> Vec<vitakit_gxm::Shape<'static>> {
-        let Some(scroll) = &self.views[&place.id].scroll else {
-            return Vec::new();
-        };
-
-        vec![
-            vitakit_gxm::Shape::Clip(place.clip),
-            scroll_bar::find_shape(scroll, place),
-        ]
-    }
-
     pub fn find_input(&mut self, id: nsh_core::NodeId) -> Option<&mut TextInput> {
         self.views.get_mut(&id)?.input.as_deref_mut()
     }
@@ -462,81 +351,6 @@ impl Views {
     pub fn receive_pictures(&mut self, gpu: &vitakit_gxm::Gpu) -> anyhow::Result<()> {
         if self.pictures.receive(gpu)? {
             self.have_changed = true;
-        }
-
-        Ok(())
-    }
-
-    /// Has to be called for each screen. Lets the scroll bars disappear that are not needed anymore.
-    pub fn fade_scroll_bars(&mut self) {
-        for view in self.views.values_mut() {
-            if let Some(scroll) = &mut view.scroll
-                && scroll.bar.fade()
-            {
-                self.have_changed = true;
-            }
-        }
-    }
-
-    /// Has to be called when a view that may scroll, or its content, has a new size.
-    fn update_scroll(&mut self, id: nsh_core::NodeId) {
-        // A view that gets larger can have less to scroll.
-        self.scroll_by(id, 0.0);
-
-        if let Some(view) = self.views.get_mut(&id) {
-            let is_bar_needed = view.max_offset() > 0.0;
-            if let Some(scroll) = &mut view.scroll {
-                scroll.bar.set_needed(is_bar_needed);
-            }
-        }
-    }
-
-    fn find_offset(&self, id: nsh_core::NodeId) -> f32 {
-        let scroll = self.views.get(&id).and_then(|view| view.scroll.as_ref());
-
-        scroll.map_or(0.0, |scroll| scroll.offset)
-    }
-
-    fn scroll_to(&mut self, id: nsh_core::NodeId, offset: f32) -> bool {
-        let Some(view) = self.views.get_mut(&id) else {
-            return false;
-        };
-        let max_offset = view.max_offset();
-        let Some(scroll) = &mut view.scroll else {
-            return false;
-        };
-
-        let new_offset = offset.clamp(0.0, max_offset);
-        if new_offset == scroll.offset {
-            return false;
-        }
-
-        scroll.offset = new_offset;
-        scroll.bar.show();
-        self.have_changed = true;
-        self.report_offset(id);
-
-        true
-    }
-
-    /// NSH makes the rows of a long list only when the user comes near them.
-    fn report_offset(&self, id: nsh_core::NodeId) {
-        if let Some(scroll) = &self.views[&id].scroll {
-            let offset =
-                nsh_core::Point::new(nsh_core::Points(0.0), nsh_core::Points(scroll.offset));
-            self.nsh.scroll(id, offset, scroll.requests);
-        }
-    }
-
-    /// Scrolls because NSH wants it, and answers even if the content is there already.
-    fn scroll_on_request(&mut self, id: nsh_core::NodeId, offset: f32) -> anyhow::Result<()> {
-        if let Some(scroll) = &mut self.view(id)?.scroll {
-            scroll.requests += 1;
-        }
-
-        let is_reported = self.scroll_to(id, offset);
-        if !is_reported {
-            self.report_offset(id);
         }
 
         Ok(())
@@ -801,13 +615,6 @@ impl Place {
     pub fn center_y(&self) -> f32 {
         self.y + self.height / 2.0
     }
-}
-
-/// What our text engine put into a layout.
-fn text_block(layout: &nsh_core::TextLayout) -> anyhow::Result<&TextBlock> {
-    layout
-        .downcast()
-        .context("the text does not come from the text engine of nsh-platform-vita")
 }
 
 fn is_supported_kind(kind: nsh_core::ViewKind) -> bool {
