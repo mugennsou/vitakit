@@ -41,6 +41,8 @@ pub struct Focus {
     confirm_button: PadButton,
     /// The view with the focus. None if the app has no view that can be pressed.
     pub view: Option<nsh_core::NodeId>,
+    /// The user touched the screen last, so NSH does not show which view has the focus.
+    pub is_hidden: bool,
     /// The views that had the focus before, the newest last.
     earlier_views: Vec<nsh_core::NodeId>,
     /// What holds the view down at the moment.
@@ -77,6 +79,7 @@ impl Focus {
             nsh,
             confirm_button,
             view: None,
+            is_hidden: false,
             earlier_views: Vec::new(),
             pressed_with: None,
             waiting_finger: None,
@@ -123,11 +126,62 @@ impl Focus {
         pressed_view
     }
 
-    /// Has to be called when the user presses a button, whatever it does. From then on, NSH shows
-    /// the focus, which it does not do for users who touch the screen.
-    pub fn show(&self) {
+    /// Has to be called when the user touches the screen.
+    pub fn hide(&mut self) {
+        // A button that holds a view down goes first.
+        if self.is_holding_view() {
+            return;
+        }
+
+        self.is_hidden = true;
+        self.nsh
+            .set_input_modality(platform::InputModality::Pointer);
+        self.focus_again();
+    }
+
+    /// Has to be called with the events of the buttons before they do anything. Shows the focus
+    /// again if the user pressed one. The first press of an arrow button or the confirm button only
+    /// does that, so that the user sees where the focus is. This takes out its event.
+    pub fn show_again(&mut self, pad_events: &mut Vec<PadEvent>, views: &Views) {
+        let is_pressed = pad_events
+            .iter()
+            .any(|event| !matches!(event, PadEvent::Released(_)));
+        if !self.is_hidden || !is_pressed || self.is_holding_view() {
+            return;
+        }
+
+        self.is_hidden = false;
         self.nsh
             .set_input_modality(platform::InputModality::Keyboard);
+        self.focus_again();
+        self.come_to_user(&views.pressable_places());
+
+        let confirm_button = self.confirm_button;
+        pad_events.retain(|event| match event {
+            PadEvent::Pressed(button) | PadEvent::Repeated(button) => {
+                !button.is_arrow() && *button != confirm_button
+            }
+            PadEvent::Released(_) => true,
+        });
+    }
+
+    /// NSH decides whether to show the focus when a view gets it. So the view has to lose it first.
+    fn focus_again(&self) {
+        if let Some(view) = self.view {
+            self.nsh.set_states(view, 0);
+            self.nsh.set_states(view, state::FOCUSED);
+        }
+    }
+
+    /// Moves the focus to where the user is now, if the user has scrolled away from it.
+    fn come_to_user(&mut self, places: &[Place]) {
+        let focused_place = places.iter().find(|place| Some(place.id) == self.view);
+        let visible_place = places.iter().find(|place| place.is_visible());
+        if focused_place.is_some_and(|place| !place.is_visible())
+            && let Some(place) = visible_place
+        {
+            self.set_view(Some(place.id));
+        }
     }
 
     /// Whether a button or a finger is on a view at the moment.
@@ -234,12 +288,6 @@ impl Focus {
 
     /// Gives the focus to a view and presses it.
     fn press_with_finger(&mut self, view: nsh_core::NodeId) {
-        self.nsh
-            .set_input_modality(platform::InputModality::Pointer);
-
-        // NSH decides whether to show the focus when a view gets it. So a view that has it
-        // already has to lose it first.
-        self.nsh.set_states(view, 0);
         self.set_view(Some(view));
         self.press(PressedWith::Finger);
     }

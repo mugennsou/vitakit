@@ -28,6 +28,12 @@ pub enum PadButton {
     Select,
 }
 
+impl PadButton {
+    pub fn is_arrow(self) -> bool {
+        matches!(self, Self::Up | Self::Down | Self::Left | Self::Right)
+    }
+}
+
 /// What the user did with a button.
 #[derive(Clone, Copy, Debug)]
 pub enum PadEvent {
@@ -104,10 +110,7 @@ impl Pad {
     }
 
     fn hold_arrow(&mut self, button: PadButton) {
-        if matches!(
-            button,
-            PadButton::Up | PadButton::Down | PadButton::Left | PadButton::Right
-        ) {
+        if button.is_arrow() {
             self.held_arrow = Some(HeldArrow {
                 button,
                 next_repeat: time::Instant::now() + TIME_BEFORE_REPEATS,

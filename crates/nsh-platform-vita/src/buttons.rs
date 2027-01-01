@@ -27,6 +27,8 @@ struct Answers {
     unused_presses: Vec<PadButton>,
     /// The buttons that views have code for, those of the closest view first.
     active_buttons: Vec<ActiveButton>,
+    /// Whether all views that hear buttons were asked, and not only the page.
+    are_complete: bool,
     /// Tells the app about the active buttons.
     sender: watch::Sender<Vec<ActiveButton>>,
 }
@@ -114,10 +116,14 @@ impl Buttons {
 
     /// Has to be called for each screen, after NSH has run the code of the app. Takes the events
     /// that views may use, and adds those that the views asked last did not use.
+    ///
+    /// If the focus was hidden until now, the user did not see which view has it. Then only the page
+    /// or the dialog may use a button.
     pub fn update(
         &mut self,
         pad_events: Vec<PadEvent>,
         focus: &Focus,
+        was_hidden: bool,
         views: &Views,
     ) -> Vec<PadEvent> {
         let unused_presses = ANSWERS.with_borrow_mut(Answers::finish);
@@ -125,8 +131,12 @@ impl Buttons {
             unused_presses.into_iter().map(PadEvent::Pressed).collect();
 
         let listening_views = views.find_listening_views(focus.view);
+        let pressed_views = match was_hidden {
+            true => views.find_listening_views(None),
+            false => listening_views.clone(),
+        };
         // Nothing else can be pressed while a view is held down.
-        let takes_presses = !listening_views.is_empty() && !focus.is_holding_view();
+        let takes_presses = !pressed_views.is_empty() && !focus.is_holding_view();
         let mut presses = Vec::new();
         for event in pad_events {
             match event {
@@ -139,24 +149,30 @@ impl Buttons {
             }
         }
 
-        let has_question =
-            !presses.is_empty() || views.have_changed || listening_views != self.asked_views;
-        if has_question {
-            self.ask(listening_views, presses);
+        if !presses.is_empty() {
+            let are_complete = pressed_views == listening_views;
+            self.ask(pressed_views, presses, are_complete);
+        } else if views.have_changed || listening_views != self.asked_views {
+            self.ask(listening_views, presses, true);
         }
 
         events_for_focus
     }
 
     /// The views answer when the engine runs next.
-    fn ask(&mut self, listening_views: Vec<nsh_core::NodeId>, presses: Vec<PadButton>) {
-        ANSWERS.with_borrow_mut(|answers| answers.start(presses));
+    fn ask(
+        &mut self,
+        asked_views: Vec<nsh_core::NodeId>,
+        presses: Vec<PadButton>,
+        are_complete: bool,
+    ) {
+        ANSWERS.with_borrow_mut(|answers| answers.start(presses, are_complete));
 
-        for view in &listening_views {
+        for view in &asked_views {
             self.nsh
                 .dispatch_event(*view, QUESTION, nsh_core::EventPayload::None);
         }
-        self.asked_views = listening_views;
+        self.asked_views = asked_views;
     }
 }
 
@@ -165,12 +181,14 @@ impl Answers {
         Self {
             unused_presses: Vec::new(),
             active_buttons: Vec::new(),
+            are_complete: true,
             sender: watch::Sender::new(Vec::new()),
         }
     }
 
-    fn start(&mut self, presses: Vec<PadButton>) {
+    fn start(&mut self, presses: Vec<PadButton>, are_complete: bool) {
         self.unused_presses = presses;
+        self.are_complete = are_complete;
         self.active_buttons.clear();
     }
 
@@ -200,7 +218,7 @@ impl Answers {
     fn finish(&mut self) -> Vec<PadButton> {
         let active_buttons = &self.active_buttons;
         self.sender.send_if_modified(|sent_buttons| {
-            let have_changed = sent_buttons != active_buttons;
+            let have_changed = self.are_complete && sent_buttons != active_buttons;
             if have_changed {
                 sent_buttons.clone_from(active_buttons);
             }
