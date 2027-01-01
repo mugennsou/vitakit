@@ -9,7 +9,10 @@ use std::time;
 use nsh_core::{platform, tailwind::state};
 use vitakit_input::{PadButton, PadEvent, TouchEvent};
 
-use crate::views::{Place, Views};
+use crate::{
+    scrolling::Scrolling,
+    views::{Place, Views},
+};
 
 /// How many screens a finger has to stay on content that can scroll until it presses. Before that,
 /// it can still be about to scroll.
@@ -80,6 +83,7 @@ impl Focus {
         pad_events: &[PadEvent],
         touch_event: Option<TouchEvent>,
         views: &mut Views,
+        scrolling: &mut Scrolling,
     ) -> Option<nsh_core::NodeId> {
         let places = views.pressable_places();
         self.check_view(&places);
@@ -89,7 +93,9 @@ impl Focus {
         let mut pressed_view = None;
         for event in pad_events {
             match event {
-                PadEvent::Pressed(button) => self.press_button(*button, &places, views),
+                PadEvent::Pressed(button) | PadEvent::Repeated(button) => {
+                    self.press_button(*button, &places, views, scrolling);
+                }
                 PadEvent::Released(button) if *button == self.confirm_button => {
                     pressed_view = self.release(PressedWith::ConfirmButton);
                 }
@@ -133,7 +139,13 @@ impl Focus {
         }
     }
 
-    fn press_button(&mut self, button: PadButton, places: &[Place], views: &mut Views) {
+    fn press_button(
+        &mut self,
+        button: PadButton,
+        places: &[Place],
+        views: &mut Views,
+        scrolling: &mut Scrolling,
+    ) {
         // The view that is held down keeps the focus until it is released.
         if self.pressed_with.is_some() || self.waiting_finger.is_some() {
             return;
@@ -142,10 +154,10 @@ impl Focus {
             .set_input_modality(platform::InputModality::Keyboard);
 
         match button {
-            PadButton::Up => self.move_to(0.0, -1.0, places, views),
-            PadButton::Down => self.move_to(0.0, 1.0, places, views),
-            PadButton::Left => self.move_to(-1.0, 0.0, places, views),
-            PadButton::Right => self.move_to(1.0, 0.0, places, views),
+            PadButton::Up => self.move_to(0.0, -1.0, places, views, scrolling),
+            PadButton::Down => self.move_to(0.0, 1.0, places, views, scrolling),
+            PadButton::Left => self.move_to(-1.0, 0.0, places, views, scrolling),
+            PadButton::Right => self.move_to(1.0, 0.0, places, views, scrolling),
             _ if button == self.confirm_button => {
                 let is_visible = places
                     .iter()
@@ -233,19 +245,31 @@ impl Focus {
 
     /// Moves the focus to the closest view in a direction, and scrolls there. If there is none,
     /// only scrolls, so that the user can read on.
-    fn move_to(&mut self, direction_x: f32, direction_y: f32, places: &[Place], views: &mut Views) {
+    fn move_to(
+        &mut self,
+        direction_x: f32,
+        direction_y: f32,
+        places: &[Place],
+        views: &Views,
+        scrolling: &mut Scrolling,
+    ) {
         let focused_place = places.iter().find(|place| Some(place.id) == self.view);
         let next_place = match focused_place {
-            Some(from) if from.is_visible() => find_closest(from, places, direction_x, direction_y),
+            // While the content glides, the focus may not be visible yet.
+            Some(from) if from.is_visible() || scrolling.is_gliding() => {
+                find_closest(from, places, direction_x, direction_y)
+            }
             // The user has scrolled away from the focus, so it comes to where the user is now.
             _ => places.iter().find(|place| place.is_visible()),
         };
 
         if let Some(place) = next_place {
             self.set_view(Some(place.id));
-            views.scroll_into_view(place);
+            if let Some(scroll_view) = place.scroll_view {
+                scrolling.glide(scroll_view, views.find_hidden_distance(place));
+            }
         } else {
-            scroll_middle(direction_y * SCROLL_DISTANCE, views);
+            scroll_middle(direction_y * SCROLL_DISTANCE, views, scrolling);
         }
     }
 
@@ -342,13 +366,13 @@ fn find_closest<'a>(
 }
 
 /// Scrolls what is in the middle of the screen.
-fn scroll_middle(distance: f32, views: &mut Views) {
+fn scroll_middle(distance: f32, views: &Views, scrolling: &mut Scrolling) {
     let middle_x = vitakit_gxm::SCREEN_WIDTH as f32 / 2.0;
     let middle_y = vitakit_gxm::SCREEN_HEIGHT as f32 / 2.0;
 
     let middle_place = views.find_front_place(middle_x, middle_y);
     if let Some(scroll_view) = middle_place.and_then(|place| place.scroll_view) {
-        views.scroll_by(scroll_view, distance);
+        scrolling.glide(scroll_view, distance);
     }
 }
 

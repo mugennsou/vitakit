@@ -278,18 +278,14 @@ impl Views {
         self.scroll_to(id, self.find_offset(id) + distance)
     }
 
-    /// Scrolls as far as it takes to see a view.
-    pub fn scroll_into_view(&mut self, place: &Place) {
-        let Some(scroll_view) = place.scroll_view else {
-            return;
-        };
-
+    /// How far to scroll until a view is fully visible. Below 0, it is further up.
+    pub fn find_hidden_distance(&self, place: &Place) -> f32 {
         let hidden_above = place.clip.y - (place.y - SCROLL_MARGIN);
         let hidden_below = place.y + place.height + SCROLL_MARGIN - place.clip.bottom();
-        if hidden_above > 0.0 {
-            self.scroll_by(scroll_view, -hidden_above);
-        } else if hidden_below > 0.0 {
-            self.scroll_by(scroll_view, hidden_below);
+
+        match hidden_above > 0.0 {
+            true => -hidden_above,
+            false => hidden_below.max(0.0),
         }
     }
 

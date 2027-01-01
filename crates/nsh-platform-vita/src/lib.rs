@@ -113,9 +113,9 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
             focus.cancel_touch();
         }
         if !pad_events.is_empty() {
-            scrolling.stop();
+            scrolling.stop_sliding();
         }
-        let pressed_view = focus.update(&pad_events, pressing_event, &mut views);
+        let pressed_view = focus.update(&pad_events, pressing_event, &mut views, &mut scrolling);
         if let Some(view) = pressed_view {
             typing.start(view, &mut views);
         }

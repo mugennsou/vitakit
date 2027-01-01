@@ -1,5 +1,5 @@
 //! Lets the user scroll with a finger. The content follows the finger, and slides on for a while
-//! when the finger lets go.
+//! when the finger lets go. For the arrow buttons, it glides to where it should be.
 
 use std::collections;
 
@@ -19,11 +19,17 @@ const KEPT_SPEED: f32 = 0.967;
 /// The content stops when it is slower than this, in pixels per screen.
 const MIN_SPEED: f32 = 0.5;
 
+/// How many screens the content takes to glide to its place. An arrow button that is held repeats
+/// about as often, so the content moves at the same speed all the time.
+const GLIDE_SCREENS: u32 = 6;
+
 pub struct Scrolling {
     /// A finger on content that can scroll.
     finger: Option<Finger>,
     /// Content that slides on without a finger.
     slide: Option<Slide>,
+    /// Content that moves for an arrow button.
+    glide: Option<Glide>,
 }
 
 struct Finger {
@@ -41,11 +47,19 @@ struct Slide {
     speed: f32,
 }
 
+struct Glide {
+    scroll_view: nsh_core::NodeId,
+    /// How far it still has to go, in pixels. Above 0, the content moves up.
+    distance: f32,
+    screens_left: u32,
+}
+
 impl Scrolling {
     pub fn new() -> Self {
         Self {
             finger: None,
             slide: None,
+            glide: None,
         }
     }
 
@@ -53,6 +67,7 @@ impl Scrolling {
     /// press anything.
     pub fn update(&mut self, touch_event: Option<TouchEvent>, views: &mut Views) -> bool {
         self.slide_on(views);
+        self.glide_on(views);
 
         match touch_event {
             Some(TouchEvent::Pressed { x, y }) => self.touch(x, y, views),
@@ -76,13 +91,43 @@ impl Scrolling {
         }
     }
 
+    /// Scrolls by a distance, but not at once, so that the user can follow it with the eyes.
+    pub fn glide(&mut self, scroll_view: nsh_core::NodeId, distance: f32) {
+        self.slide = None;
+        self.glide = Some(Glide {
+            scroll_view,
+            distance,
+            screens_left: GLIDE_SCREENS,
+        });
+    }
+
+    pub fn is_gliding(&self) -> bool {
+        self.glide.is_some()
+    }
+
+    fn glide_on(&mut self, views: &mut Views) {
+        let Some(glide) = &mut self.glide else {
+            return;
+        };
+
+        let step = glide.distance / glide.screens_left as f32;
+        glide.distance -= step;
+        glide.screens_left -= 1;
+
+        let is_at_end = !views.scroll_by(glide.scroll_view, step);
+        if is_at_end || glide.screens_left == 0 {
+            self.glide = None;
+        }
+    }
+
     /// The content stays where it is, if it slides.
-    pub fn stop(&mut self) {
+    pub fn stop_sliding(&mut self) {
         self.slide = None;
     }
 
     fn touch(&mut self, x: f32, y: f32, views: &Views) -> bool {
         let stopped_slide = self.slide.take();
+        self.glide = None;
 
         let touched_place = views.find_front_place(x, y);
         let Some(scroll_view) = touched_place.and_then(|place| place.scroll_view) else {
