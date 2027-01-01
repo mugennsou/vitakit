@@ -8,3 +8,7 @@ default-members = ["crates/cargo-vitakit"]
 # the Vita, so that nobody needs a C compiler. Cargo only reads this in the outermost project.
 [patch.crates-io]
 ring = { git = "https://github.com/mugennsou/vitakit.git", branch = "vendor/ring-for-vita" }
+
+# Packages faster after a change, as only the changed part of a crate here compiles again.
+[profile.release]
+incremental = true
