@@ -241,6 +241,7 @@ fn counter(number: Signal<i32>) -> impl IntoElement {
 /// Greets the user by the name that they write. It is still there when the app starts again.
 fn greeting() -> impl IntoElement {
     let name = signal(Storage::get_item("name").unwrap_or_default());
+    let name_on_vita = vitakit_input::read_user_name().unwrap_or_else(|_| "你的名字".into());
     let change_name = move |new_name: &str| {
         name.set(new_name.into());
         if let Err(error) = Storage::set_item("name", new_name) {
@@ -262,7 +263,7 @@ fn greeting() -> impl IntoElement {
             element::input()
                 .value(name)
                 .on_change(change_name)
-                .placeholder("你的名字")
+                .placeholder(name_on_vita)
                 .p(px(12.0))
                 .rounded(px(12.0))
                 .border(px(2.0))

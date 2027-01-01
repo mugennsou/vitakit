@@ -905,6 +905,7 @@ dependencies = [
  "nsh-base",
  "nsh-core",
  "nsh-platform-vita",
+ "vitakit-input",
 ]
 
 [[package]]
