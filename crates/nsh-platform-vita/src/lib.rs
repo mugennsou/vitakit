@@ -24,7 +24,7 @@ use std::{
 use anyhow::Context as _;
 use nsh_core::{element, platform};
 use vitakit_fonts::Fonts;
-use vitakit_input::{Pad, TouchEvent, TouchScreen};
+use vitakit_input::{Pad, PadEvent, TouchEvent, TouchScreen};
 
 pub use buttons::{ActiveButton, ButtonListener, active_buttons, press_button};
 pub use focus_when_shown::FocusWhenShown;
@@ -150,11 +150,8 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
             scrolling.stop_sliding();
         }
 
-        let mut app_events = buttons::take_app_events();
-        let was_away = focus.show_again_for_app(&mut app_events, &views, &mut scrolling);
-        let was_hidden = focus.show_again(&mut pad_events, &views, &mut scrolling) || was_away;
-        pad_events.extend(app_events);
-        pad_events = buttons.update(pad_events, &focus, was_hidden, &views);
+        let pad_events =
+            let_app_use_buttons(pad_events, &mut buttons, &mut focus, &views, &mut scrolling);
         let pressed_view = focus.update(&pad_events, pressing_event, &mut views, &mut scrolling);
         if let Some(view) = pressed_view {
             typing.start(view, &mut views);
@@ -181,6 +178,25 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
             engine.control().frame();
         }
     }
+}
+
+/// Lets the views of the app use the buttons first. Returns the events that are left for the focus.
+fn let_app_use_buttons(
+    mut pad_events: Vec<PadEvent>,
+    buttons: &mut Buttons,
+    focus: &mut Focus,
+    views: &Views,
+    scrolling: &mut Scrolling,
+) -> Vec<PadEvent> {
+    let mut app_events = buttons::take_app_events();
+
+    // The user has to see the focus before the buttons do something with it.
+    let was_away = focus.show_again_for_app(&mut app_events, views, scrolling);
+    let was_hidden = focus.show_again(&mut pad_events, views, scrolling);
+
+    pad_events.extend(app_events);
+
+    buttons.update(pad_events, focus, was_away || was_hidden, views)
 }
 
 fn engine_config(

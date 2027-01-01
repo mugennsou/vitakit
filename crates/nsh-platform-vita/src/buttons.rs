@@ -45,6 +45,13 @@ struct Press {
     is_long: bool,
 }
 
+/// A press of a button that was held for a while. It is known by now whether it is a long one.
+struct EndedPress {
+    press: Press,
+    /// The user did not see the focus when the button went down.
+    was_focus_hidden: bool,
+}
+
 /// A button that does something at the moment.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ActiveButton {
@@ -185,7 +192,7 @@ struct HeldButton {
     /// The views that could hear the button when it went down.
     listening_views: Vec<nsh_core::NodeId>,
     /// The user did not see the focus when the button went down.
-    was_hidden: bool,
+    was_focus_hidden: bool,
     /// The press was a long one, or does not count. Nothing happens until the user lets go.
     is_over: bool,
 }
@@ -213,7 +220,7 @@ impl Buttons {
         &mut self,
         mut pad_events: Vec<PadEvent>,
         focus: &Focus,
-        mut was_hidden: bool,
+        was_focus_hidden: bool,
         views: &Views,
     ) -> Vec<PadEvent> {
         let unused_presses = SHARED.with_borrow_mut(Shared::finish);
@@ -226,31 +233,23 @@ impl Buttons {
         let listening_views = views.find_listening_views(focus.view);
         self.check_held_buttons(focus, &listening_views);
         if !focus.is_holding_view() {
-            self.hold_buttons(&mut pad_events, &listening_views, was_hidden);
+            self.hold_buttons(&mut pad_events, &listening_views, was_focus_hidden);
         }
         let ended_presses = self.end_held_presses(&mut pad_events);
-        was_hidden |= ended_presses.iter().any(|(_, was_hidden)| *was_hidden);
 
-        let pressed_views = match was_hidden {
+        let was_focus_hidden =
+            was_focus_hidden || ended_presses.iter().any(|ended| ended.was_focus_hidden);
+        let pressed_views = match was_focus_hidden {
             true => views.find_listening_views(None),
             false => listening_views.clone(),
         };
+
+        let mut presses: Vec<Press> = ended_presses.iter().map(|ended| ended.press).collect();
         // Nothing else can be pressed while a view is held down.
-        let takes_presses = !pressed_views.is_empty() && !focus.is_holding_view();
-        let mut presses: Vec<Press> = ended_presses.into_iter().map(|(press, _)| press).collect();
-        for event in pad_events {
-            match event {
-                PadEvent::Pressed(button) | PadEvent::Repeated(button)
-                    if is_for_apps(button) && takes_presses =>
-                {
-                    presses.push(Press {
-                        button,
-                        is_long: false,
-                    });
-                }
-                _ => events_for_focus.push(event),
-            }
+        if !pressed_views.is_empty() && !focus.is_holding_view() {
+            presses.extend(take_presses(&mut pad_events));
         }
+        events_for_focus.extend(pad_events);
 
         if !presses.is_empty() {
             let are_complete = pressed_views == listening_views;
@@ -277,7 +276,7 @@ impl Buttons {
         &mut self,
         pad_events: &mut Vec<PadEvent>,
         listening_views: &[nsh_core::NodeId],
-        was_hidden: bool,
+        was_focus_hidden: bool,
     ) {
         pad_events.retain(|event| match event {
             PadEvent::Pressed(button)
@@ -287,7 +286,7 @@ impl Buttons {
                     button: *button,
                     started: time::Instant::now(),
                     listening_views: listening_views.to_vec(),
-                    was_hidden,
+                    was_focus_hidden,
                     is_over: false,
                 });
 
@@ -298,9 +297,8 @@ impl Buttons {
     }
 
     /// Returns the short presses of the buttons that the user let go, and the presses that are long
-    /// by now. Each comes with whether the focus was hidden when the button went down. Takes out the
-    /// other events of these buttons.
-    fn end_held_presses(&mut self, pad_events: &mut Vec<PadEvent>) -> Vec<(Press, bool)> {
+    /// by now. Takes out the other events of these buttons.
+    fn end_held_presses(&mut self, pad_events: &mut Vec<PadEvent>) -> Vec<EndedPress> {
         let mut presses = Vec::new();
 
         pad_events.retain(|event| {
@@ -314,7 +312,7 @@ impl Buttons {
             if let (Some(index), PadEvent::Released(_)) = (held_index, event) {
                 let held_button = self.held_buttons.remove(index);
                 if !held_button.is_over {
-                    presses.push((held_button.press(false), held_button.was_hidden));
+                    presses.push(held_button.end(false));
                 }
             }
 
@@ -324,7 +322,7 @@ impl Buttons {
         for held_button in &mut self.held_buttons {
             if !held_button.is_over && held_button.started.elapsed() >= LONG_PRESS {
                 held_button.is_over = true;
-                presses.push((held_button.press(true), held_button.was_hidden));
+                presses.push(held_button.end(true));
             }
         }
 
@@ -344,10 +342,13 @@ impl Buttons {
 }
 
 impl HeldButton {
-    fn press(&self, is_long: bool) -> Press {
-        Press {
-            button: self.button,
-            is_long,
+    fn end(&self, is_long: bool) -> EndedPress {
+        EndedPress {
+            press: Press {
+                button: self.button,
+                is_long,
+            },
+            was_focus_hidden: self.was_focus_hidden,
         }
     }
 }
@@ -411,6 +412,25 @@ impl Shared {
 
         mem::take(&mut self.unused_presses)
     }
+}
+
+/// Takes out the presses that views may use.
+fn take_presses(pad_events: &mut Vec<PadEvent>) -> Vec<Press> {
+    let mut presses = Vec::new();
+
+    pad_events.retain(|event| match event {
+        PadEvent::Pressed(button) | PadEvent::Repeated(button) if is_for_apps(*button) => {
+            presses.push(Press {
+                button: *button,
+                is_long: false,
+            });
+
+            false
+        }
+        _ => true,
+    });
+
+    presses
 }
 
 /// Circle and cross confirm and cancel.
