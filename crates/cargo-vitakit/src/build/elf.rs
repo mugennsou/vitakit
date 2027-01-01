@@ -42,6 +42,15 @@ const SYSTEM_LIBRARIES: [&str; 12] = [
     "SceSysmodule_stub",
 ];
 
+/// Cargo only reads this from the project that is built, so no package can do it for the app.
+const RING_HELP: &str = r#"
+
+The package ring, which encrypts connections to the internet, does not compile for the Vita. Add
+these lines to the Cargo.toml of the app, or to that of the workspace that the app is in:
+
+    [patch.crates-io]
+    ring = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/ring-for-vita" }"#;
+
 /// Returns the path of the compiled program, an ELF file.
 pub fn compile_elf(app: &App) -> anyhow::Result<camino::Utf8PathBuf> {
     let sdk_directory = sdk::prepare_sdk(&app.target_directory)?;
@@ -57,11 +66,31 @@ pub fn compile_elf(app: &App) -> anyhow::Result<camino::Utf8PathBuf> {
 
     anyhow::ensure!(
         cargo.wait()?.success(),
-        "{} does not compile",
-        app.program_name
+        "{} does not compile{}",
+        app.program_name,
+        if uses_original_ring(app)? {
+            RING_HELP
+        } else {
+            ""
+        }
     );
 
     elf_path.context("cargo did not report the compiled program")
+}
+
+fn uses_original_ring(app: &App) -> anyhow::Result<bool> {
+    let metadata = cargo_metadata::MetadataCommand::new()
+        .current_dir(&app.directory)
+        .exec()?;
+
+    Ok(metadata.packages.iter().any(|package| {
+        let is_original = package
+            .source
+            .as_ref()
+            .is_some_and(|source| source.is_crates_io());
+
+        package.name == "ring" && is_original
+    }))
 }
 
 /// Rust from rustup brings the linker `rust-lld`. Other installations, such as Homebrew's,
