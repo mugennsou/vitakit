@@ -28,8 +28,13 @@ struct View {
     text: Option<Text>,
     /// Whether the app wants to know when the user presses the view.
     is_pressable: bool,
+    /// The app does not let the user press the view at the moment.
+    is_disabled: bool,
+    /// Neither the view nor its children are shown.
+    is_hidden: bool,
     /// Only for views that scroll.
     scroll: Option<Scroll>,
+    parent: Option<nsh_core::NodeId>,
     /// From back to front.
     children: Vec<nsh_core::NodeId>,
 }
@@ -46,6 +51,8 @@ struct Scroll {
     content_height: f32,
     /// How much of the content is hidden above the view.
     offset: f32,
+    /// How many times NSH scrolled. NSH wants to know which of its requests an offset includes.
+    requests: u32,
 }
 
 /// Where a view is on the screen.
@@ -98,8 +105,13 @@ impl Views {
             nsh_core::MountItem::Insert {
                 parent,
                 child,
-                before: None,
-            } => self.insert(parent, child)?,
+                before,
+            } => self.insert(parent, child, before)?,
+            nsh_core::MountItem::Remove { id } => self.remove(id),
+            nsh_core::MountItem::Delete { id } => {
+                self.remove(id);
+                self.views.remove(&id);
+            }
             nsh_core::MountItem::Frame { id, frame } => {
                 self.view(id)?.frame = frame;
                 // A view that gets larger can have less to scroll.
@@ -110,6 +122,15 @@ impl Views {
                     scroll.content_height = size.height.0;
                 }
                 self.scroll_by(id, 0.0);
+            }
+            nsh_core::MountItem::ScrollBy { id, dy, .. } => {
+                self.scroll_on_request(id, self.find_offset(id) + dy.0)?;
+            }
+            nsh_core::MountItem::Command {
+                id,
+                command: nsh_core::Command::ScrollTo { y, .. },
+            } => {
+                self.scroll_on_request(id, y.0)?;
             }
             // The bar that shows how far the user scrolled is not drawn yet.
             nsh_core::MountItem::ScrollConfig {
@@ -123,6 +144,7 @@ impl Views {
                 let view = self.view(id)?;
                 view.background = style.background_color;
                 view.corner_radii = style.radii();
+                view.is_hidden = style.hidden;
             }
             nsh_core::MountItem::Text {
                 id,
@@ -137,6 +159,9 @@ impl Views {
             }
             nsh_core::MountItem::Events { id, events } if are_supported(events) => {
                 self.view(id)?.is_pressable = events.contains(nsh_core::EventKind::Press);
+            }
+            nsh_core::MountItem::ViewProps { id, props } if are_supported_props(&props) => {
+                self.view(id)?.is_disabled = props.disabled;
             }
             // The states in which the view looks different, such as pressed. `focus` tells NSH
             // about them without being asked. Only hovering is left out, as the Vita has no mouse.
@@ -156,25 +181,7 @@ impl Views {
     /// Scrolls down, or up if `distance` is negative, but not past the end of the content.
     /// Returns whether the content moved.
     pub fn scroll_by(&mut self, id: nsh_core::NodeId, distance: f32) -> bool {
-        let Some(view) = self.views.get_mut(&id) else {
-            return false;
-        };
-        let max_offset = view.max_offset();
-        let Some(scroll) = &mut view.scroll else {
-            return false;
-        };
-
-        let new_offset = (scroll.offset + distance).clamp(0.0, max_offset);
-        if new_offset == scroll.offset {
-            return false;
-        }
-        scroll.offset = new_offset;
-        self.have_changed = true;
-
-        let offset = nsh_core::Point::new(nsh_core::Points(0.0), nsh_core::Points(new_offset));
-        self.nsh.scroll(id, offset, 0);
-
-        true
+        self.scroll_to(id, self.find_offset(id) + distance)
     }
 
     /// Scrolls as far as it takes to see a view.
@@ -236,17 +243,79 @@ impl Views {
         Ok(shapes)
     }
 
-    fn insert(&mut self, parent: nsh_core::NodeId, child: nsh_core::NodeId) -> anyhow::Result<()> {
-        // NSH also inserts a view that is somewhere already, to move it.
-        let is_move = self
-            .views
-            .values()
-            .any(|view| view.children.contains(&child));
-        anyhow::ensure!(!is_move, "nsh-platform-vita cannot move views yet");
+    fn find_offset(&self, id: nsh_core::NodeId) -> f32 {
+        let scroll = self.views.get(&id).and_then(|view| view.scroll.as_ref());
 
-        self.view(parent)?.children.push(child);
+        scroll.map_or(0.0, |scroll| scroll.offset)
+    }
+
+    fn scroll_to(&mut self, id: nsh_core::NodeId, offset: f32) -> bool {
+        let Some(view) = self.views.get_mut(&id) else {
+            return false;
+        };
+        let max_offset = view.max_offset();
+        let Some(scroll) = &mut view.scroll else {
+            return false;
+        };
+
+        let new_offset = offset.clamp(0.0, max_offset);
+        if new_offset == scroll.offset {
+            return false;
+        }
+
+        scroll.offset = new_offset;
+        self.have_changed = true;
+        self.report_offset(id);
+
+        true
+    }
+
+    /// NSH makes the rows of a long list only when the user comes near them.
+    fn report_offset(&self, id: nsh_core::NodeId) {
+        if let Some(scroll) = &self.views[&id].scroll {
+            let offset =
+                nsh_core::Point::new(nsh_core::Points(0.0), nsh_core::Points(scroll.offset));
+            self.nsh.scroll(id, offset, scroll.requests);
+        }
+    }
+
+    /// Scrolls because NSH wants it, and answers even if the content is there already.
+    fn scroll_on_request(&mut self, id: nsh_core::NodeId, offset: f32) -> anyhow::Result<()> {
+        if let Some(scroll) = &mut self.view(id)?.scroll {
+            scroll.requests += 1;
+        }
+
+        self.scroll_to(id, offset);
+        self.report_offset(id);
 
         Ok(())
+    }
+
+    /// Puts a view in a parent: behind its child `before`, or in front of all children. NSH also
+    /// does this to move a view that is somewhere else already.
+    fn insert(
+        &mut self,
+        parent: nsh_core::NodeId,
+        child: nsh_core::NodeId,
+        before: Option<nsh_core::NodeId>,
+    ) -> anyhow::Result<()> {
+        self.remove(child);
+
+        let siblings = &mut self.view(parent)?.children;
+        let index = siblings.iter().position(|sibling| Some(*sibling) == before);
+        siblings.insert(index.unwrap_or(siblings.len()), child);
+
+        self.view(child)?.parent = Some(parent);
+
+        Ok(())
+    }
+
+    /// Takes a view out of its parent, if it has one.
+    fn remove(&mut self, id: nsh_core::NodeId) {
+        let old_parent = self.views.get_mut(&id).and_then(|view| view.parent.take());
+        if let Some(parent) = old_parent.and_then(|parent| self.views.get_mut(&parent)) {
+            parent.children.retain(|child| *child != id);
+        }
     }
 
     fn view(&mut self, id: nsh_core::NodeId) -> anyhow::Result<&mut View> {
@@ -279,6 +348,7 @@ impl Views {
         let children = &self.views[&place.id].children;
         let child_places: Vec<Place> = children
             .iter()
+            .filter(|child| !self.views[child].is_hidden)
             .map(|child| self.find_place(*child, &place))
             .collect();
 
@@ -291,6 +361,8 @@ impl Views {
     fn find_place(&self, id: nsh_core::NodeId, parent: &Place) -> Place {
         let view = &self.views[&id];
         let pressed_view = match view.is_pressable {
+            // Nothing behind a disabled view can be pressed either.
+            true if view.is_disabled => None,
             true => Some(id),
             false => parent.pressed_view,
         };
@@ -384,12 +456,13 @@ fn text_block(layout: &nsh_core::TextLayout) -> anyhow::Result<&TextBlock> {
         .context("the text does not come from the text engine of nsh-platform-vita")
 }
 
-/// Whether a style has nothing but a background and round corners.
+/// Whether a style has nothing but a background and round corners, or hides the view.
 fn is_supported(style: &nsh_core::ViewStyle) -> bool {
     let supported_part = nsh_core::ViewStyle {
         background_color: style.background_color,
         border_radius: style.border_radius,
         corner_radius: style.corner_radius,
+        hidden: style.hidden,
         ..nsh_core::ViewStyle::default()
     };
 
@@ -413,4 +486,15 @@ fn are_supported(events: nsh_core::EventMask) -> bool {
     let is_pressable = events.contains(nsh_core::EventKind::Press);
 
     events.is_empty() || (is_pressable && other_events.is_empty())
+}
+
+fn are_supported_props(props: &nsh_core::ViewProps) -> bool {
+    let supported_part = nsh_core::ViewProps {
+        disabled: props.disabled,
+        // For screen readers, which the Vita does not have.
+        accessibility: props.accessibility.clone(),
+        ..nsh_core::ViewProps::default()
+    };
+
+    *props == supported_part
 }
