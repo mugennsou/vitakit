@@ -289,7 +289,7 @@ fn find_closest<'a>(
     let mut closest_distance = f32::INFINITY;
     for place in places {
         // What is hidden in another view that scrolls may seem close, but the user cannot see it.
-        let can_scroll_there = place.scroll_view == from.scroll_view;
+        let can_scroll_there = place.scroll_view.is_some() && place.scroll_view == from.scroll_view;
         if !place.is_visible() && !can_scroll_there {
             continue;
         }

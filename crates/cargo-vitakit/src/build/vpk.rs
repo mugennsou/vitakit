@@ -36,7 +36,10 @@ fn add_assets(vpk: &mut zip::ZipWriter<fs::File>, app: &App) -> anyhow::Result<(
         return Ok(());
     }
 
-    for entry in walkdir::WalkDir::new(&assets_directory).sort_by_file_name() {
+    let entries = walkdir::WalkDir::new(&assets_directory)
+        .follow_links(true)
+        .sort_by_file_name();
+    for entry in entries {
         let entry = entry?;
         if !entry.file_type().is_file() {
             continue;
