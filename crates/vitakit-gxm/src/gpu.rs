@@ -80,9 +80,9 @@ impl Gpu {
             }
             self.context.draw(
                 &frame.vertices,
+                batch.first_vertex,
                 &self.indices,
-                batch.first_index,
-                batch.index_count,
+                batch.index_count(),
             )?;
         }
 

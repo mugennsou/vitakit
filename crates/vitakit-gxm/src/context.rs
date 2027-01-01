@@ -6,7 +6,7 @@ use vitasdk_sys::*;
 
 use crate::{
     Texture, frame::Frame, gpu_memory::GpuMemory, setup, setup::RenderTarget, shader,
-    shader::Shader, shader::Shaders,
+    shader::Shader, shader::Shaders, triangles::Vertex,
 };
 
 pub struct Context {
@@ -104,25 +104,26 @@ impl Context {
     }
 
     /// Draws triangles. Each index is the number of a vertex, and three make a triangle.
-    /// `first_index` says where to start in `indices`.
+    /// The first index belongs to `first_vertex`.
     pub fn draw(
         &self,
         vertices: &GpuMemory,
+        first_vertex: usize,
         indices: &GpuMemory,
-        first_index: usize,
         index_count: usize,
     ) -> anyhow::Result<()> {
         crate::check("sceGxmSetVertexStream", unsafe {
-            sceGxmSetVertexStream(self.context, 0, vertices.address)
+            let vertices: *const Vertex = vertices.address.cast();
+
+            sceGxmSetVertexStream(self.context, 0, vertices.add(first_vertex).cast())
         })?;
 
-        let indices: *const u16 = indices.address.cast();
         crate::check("sceGxmDraw", unsafe {
             sceGxmDraw(
                 self.context,
                 SCE_GXM_PRIMITIVE_TRIANGLES,
                 SCE_GXM_INDEX_FORMAT_U16,
-                indices.add(first_index).cast(),
+                indices.address,
                 index_count as u32,
             )
         })

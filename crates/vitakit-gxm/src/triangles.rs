@@ -10,13 +10,15 @@ use crate::{
     gpu_memory::{GpuMemory, MemoryKind},
 };
 
-/// How many pieces one picture can have, with its background. The indices are 16-bit numbers,
-/// which cannot count more corners than these have.
-const MAX_PIECES: usize = 16384;
+/// How many pieces one picture can have, with its background.
+const MAX_PIECES: usize = 32768;
 
 pub const CORNERS_PER_PIECE: usize = 4;
 /// Two triangles, each given by the numbers of its three corners.
 const PIECE_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
+
+/// The indices are 16-bit numbers, which cannot count more corners than these.
+const MAX_VERTICES_PER_BATCH: usize = 65536;
 
 /// The memory that the corners of one picture can take.
 pub const VERTICES_SIZE: usize = MAX_PIECES * CORNERS_PER_PIECE * size_of::<Vertex>();
@@ -83,8 +85,16 @@ pub struct Triangles<'a> {
 /// much faster than one by one.
 pub struct Batch<'a> {
     pub paint: Paint<'a>,
-    pub first_index: usize,
-    pub index_count: usize,
+    /// The number of its first corner in all vertices.
+    pub first_vertex: usize,
+    vertex_count: usize,
+}
+
+impl Batch<'_> {
+    /// How many indices it takes to draw the pieces.
+    pub fn index_count(&self) -> usize {
+        self.vertex_count / CORNERS_PER_PIECE * PIECE_INDICES.len()
+    }
 }
 
 /// What the pixels of a piece get their color from.
@@ -153,16 +163,20 @@ impl<'a> Triangles<'a> {
             return;
         }
 
-        let first_index = count_indices(self.vertices.len());
-        let index_count = count_indices(vertices.len());
+        let first_vertex = self.vertices.len();
         self.vertices.extend(vertices);
 
         match self.batches.last_mut() {
-            Some(batch) if batch.paint.is_same(paint) => batch.index_count += index_count,
+            Some(batch)
+                if batch.paint.is_same(paint)
+                    && batch.vertex_count + vertices.len() <= MAX_VERTICES_PER_BATCH =>
+            {
+                batch.vertex_count += vertices.len();
+            }
             _ => self.batches.push(Batch {
                 paint,
-                first_index,
-                index_count,
+                first_vertex,
+                vertex_count: vertices.len(),
             }),
         }
     }
@@ -180,10 +194,10 @@ impl Paint<'_> {
     }
 }
 
-/// The indices of as many pieces as a picture can have. They are the same for each picture.
+/// The indices of as many pieces as a batch can have. They are the same for each batch.
 pub fn create_indices() -> anyhow::Result<GpuMemory> {
     let mut indices = Vec::new();
-    for piece in 0..MAX_PIECES {
+    for piece in 0..MAX_VERTICES_PER_BATCH / CORNERS_PER_PIECE {
         let first_corner = (piece * CORNERS_PER_PIECE) as u16;
         indices.extend(PIECE_INDICES.map(|corner| first_corner + corner));
     }
@@ -192,9 +206,4 @@ pub fn create_indices() -> anyhow::Result<GpuMemory> {
     memory.write(&indices);
 
     Ok(memory)
-}
-
-/// How many indices it takes to draw this many vertices.
-fn count_indices(vertex_count: usize) -> usize {
-    vertex_count / CORNERS_PER_PIECE * PIECE_INDICES.len()
 }

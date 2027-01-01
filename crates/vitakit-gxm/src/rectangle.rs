@@ -43,8 +43,8 @@ pub struct Shadow {
 /// How far the lines that make a round corner can be away from the real arc, in pixels.
 const CORNER_TOLERANCE: f32 = 0.0625;
 
-/// How many rings make the soft edge of a shadow.
-const SHADOW_RINGS: u32 = 8;
+/// How many rings make the soft edge of a shadow at most.
+const MAX_SHADOW_RINGS: f32 = 8.0;
 
 /// A point on the edge of a rectangle. It can move outwards and inwards, see [`Self::move_by`].
 struct EdgePoint {
@@ -194,9 +194,11 @@ impl Shadow {
         // From the outside to the inside. In the middle of a small rectangle, the shadow never gets
         // to its full strength.
         let inner_reach = self.blur.min(max_reach);
-        let sides: Vec<RingSide> = (0..=SHADOW_RINGS)
+        // Each ring is about 4 pixels wide, so a small shadow needs fewer.
+        let ring_count = (self.blur / 2.0).ceil().clamp(2.0, MAX_SHADOW_RINGS) as usize;
+        let sides: Vec<RingSide> = (0..=ring_count)
             .map(|index| {
-                let part = index as f32 / SHADOW_RINGS as f32;
+                let part = index as f32 / ring_count as f32;
                 let distance = self.blur - part * (self.blur + inner_reach);
                 let depth = (self.blur - distance) / (self.blur * 2.0);
 
@@ -208,7 +210,7 @@ impl Shadow {
             .collect();
 
         let mut vertices = draw_rings(&edge, &sides);
-        vertices.extend(fill(&edge, sides[SHADOW_RINGS as usize]));
+        vertices.extend(fill(&edge, sides[ring_count]));
 
         vertices
     }
