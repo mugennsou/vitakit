@@ -1,7 +1,7 @@
 //! Loads the pictures that the app shows, from the files in its `assets` directory.
 //!
 //! Another thread reads and decodes them, because that takes longer than the time between two
-//! screens. A view stays empty until its picture is there.
+//! screens. A view whose picture is not there yet stays empty.
 
 use std::{collections, fs, io, sync::Arc, sync::mpsc, thread};
 
@@ -110,8 +110,8 @@ impl Pictures {
         picture.last_screen = screen_number;
     }
 
-    /// The picture for a view of this size. While it loads, this is the same picture for another
-    /// size if there is one, so that a view that grows does not become empty.
+    /// The picture for a view of this size. While it loads, this is the same picture in the largest
+    /// size that is there, so that a view that grows does not become empty.
     pub fn find(
         &self,
         uri: &Arc<str>,
@@ -123,9 +123,10 @@ impl Pictures {
         let exact_picture = self.pictures.get(&request).and_then(Picture::ready);
 
         exact_picture.or_else(|| {
-            let mut same_pictures = self.pictures.iter().filter(|(other, _)| other.uri == *uri);
+            let same_pictures = self.pictures.iter().filter(|(other, _)| other.uri == *uri);
+            let ready_pictures = same_pictures.filter_map(|(_, picture)| picture.ready());
 
-            same_pictures.find_map(|(_, picture)| picture.ready())
+            ready_pictures.max_by_key(|ready| ready.texture.width)
         })
     }
 

@@ -268,7 +268,11 @@ impl Views {
     /// What to draw, from back to front.
     pub fn shapes(&mut self) -> anyhow::Result<Vec<vitakit_gxm::Shape<'_>>> {
         let mut places = self.places();
-        places.retain(Place::is_visible);
+        places.retain(|place| {
+            let shadow_reach = self.views[&place.id].find_shadow_reach();
+
+            place.is_near(shadow_reach)
+        });
 
         self.glyph_pictures.start_screen();
         self.pictures.start_screen();
@@ -517,6 +521,17 @@ impl View {
         }
     }
 
+    /// How far the shadows reach out of the view at most.
+    fn find_shadow_reach(&self) -> f32 {
+        let reaches = self.shadows.iter().map(|shadow| {
+            let offset = shadow.offset_x.0.abs().max(shadow.offset_y.0.abs());
+
+            offset + shadow.spread.0 + shadow.blur.0
+        });
+
+        reaches.fold(0.0, f32::max)
+    }
+
     fn find_corner_radii(&self) -> [f32; 4] {
         // Makes radii smaller that are too large for the view, as in CSS.
         let corner_radii = self.corner_radii.fit(self.frame.size).to_array();
@@ -536,7 +551,18 @@ impl Place {
     }
 
     pub fn is_visible(&self) -> bool {
-        let visible = self.clip.overlap(&self.area());
+        self.is_near(0.0)
+    }
+
+    /// Whether the visible part of the screen is less than this far away.
+    fn is_near(&self, distance: f32) -> bool {
+        let wider_area = vitakit_gxm::Area {
+            x: self.x - distance,
+            y: self.y - distance,
+            width: self.width + distance * 2.0,
+            height: self.height + distance * 2.0,
+        };
+        let visible = self.clip.overlap(&wider_area);
 
         visible.width > 0.0 && visible.height > 0.0
     }

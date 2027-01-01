@@ -8,6 +8,12 @@ pub fn find_shadows(view: &View, place: &Place) -> Vec<vitakit_gxm::Shape<'stati
     let mut shapes = Vec::new();
     for shadow in view.shadows.iter().rev() {
         let spread = shadow.spread.0;
+        let width = place.width + spread * 2.0;
+        let height = place.height + spread * 2.0;
+        if width <= 0.0 || height <= 0.0 {
+            continue;
+        }
+
         let corner_radii = view.find_corner_radii().map(|radius| match radius > 0.0 {
             true => (radius + spread).max(0.0),
             false => 0.0,
@@ -17,8 +23,8 @@ pub fn find_shadows(view: &View, place: &Place) -> Vec<vitakit_gxm::Shape<'stati
             rectangle: vitakit_gxm::Rectangle {
                 x: place.x + shadow.offset_x.0 - spread,
                 y: place.y + shadow.offset_y.0 - spread,
-                width: (place.width + spread * 2.0).max(0.0),
-                height: (place.height + spread * 2.0).max(0.0),
+                width,
+                height,
                 color: shadow.color.0.to_be_bytes(),
                 corner_radii,
             },
