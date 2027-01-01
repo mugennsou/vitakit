@@ -9,6 +9,7 @@ publish = false
 anyhow = "1"
 libc = "0.2"
 vitasdk-sys = { version = "0.3", features = [
+    "SceCommonDialog_stub",
     "SceDisplay_stub",
     "SceGxm_stub",
     "SceSysmem_stub",

@@ -2,8 +2,9 @@
 
 use std::mem;
 
-use anyhow::Context as _;
 use vitasdk_sys::*;
+
+use crate::settings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PadButton {
@@ -95,20 +96,8 @@ fn read_held_buttons() -> anyhow::Result<SceCtrlButtons> {
 
 /// Asks the system which button confirms.
 fn find_confirm_button() -> anyhow::Result<PadButton> {
-    let mut init: SceAppUtilInitParam = unsafe { mem::zeroed() };
-    let mut boot: SceAppUtilBootParam = unsafe { mem::zeroed() };
-    let result = unsafe { sceAppUtilInit(&mut init, &mut boot) };
-    anyhow::ensure!(result >= 0, "sceAppUtilInit failed: {result:#010x}");
+    let setting = settings::read(SCE_SYSTEM_PARAM_ID_ENTER_BUTTON)?;
 
-    let mut setting = 0;
-    let result =
-        unsafe { sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_ENTER_BUTTON, &mut setting) };
-    anyhow::ensure!(
-        result >= 0,
-        "sceAppUtilSystemParamGetInt failed: {result:#010x}"
-    );
-
-    let setting = u32::try_from(setting).context("the setting is negative")?;
     match setting {
         SCE_SYSTEM_PARAM_ENTER_BUTTON_CIRCLE => Ok(PadButton::Circle),
         SCE_SYSTEM_PARAM_ENTER_BUTTON_CROSS => Ok(PadButton::Cross),

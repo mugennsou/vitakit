@@ -71,6 +71,28 @@ impl Frame {
         &self.drawn
     }
 
+    /// Lets the system draw its open dialog in front of everything.
+    pub fn draw_dialog(&self) -> anyhow::Result<()> {
+        let settings = SceCommonDialogUpdateParam {
+            renderTarget: SceCommonDialogRenderTargetInfo {
+                depthSurfaceData: ptr::null_mut(),
+                colorSurfaceData: self.pixels.address,
+                surfaceType: SCE_GXM_COLOR_SURFACE_LINEAR,
+                colorFormat: SCE_GXM_COLOR_FORMAT_A8B8G8R8,
+                width: SCREEN_WIDTH,
+                height: SCREEN_HEIGHT,
+                strideInPixels: SCREEN_WIDTH,
+                reserved: [0; 32],
+            },
+            displaySyncObject: self.sync_object,
+            reserved: [0; 32],
+        };
+
+        crate::check("sceCommonDialogUpdate", unsafe {
+            sceCommonDialogUpdate(&settings)
+        })
+    }
+
     /// Queues the frame for the screen, where it replaces the previous one.
     pub fn show_after(&self, previous_sync_object: *mut SceGxmSyncObject) -> anyhow::Result<()> {
         // The system copies the address, and passes it on when it is the frame's turn.

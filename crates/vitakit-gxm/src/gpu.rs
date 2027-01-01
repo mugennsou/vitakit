@@ -48,10 +48,23 @@ impl Gpu {
     /// Shows a black screen with shapes, the last one in front. Waits while two earlier
     /// pictures are not on the screen yet.
     pub fn show(&mut self, shapes: &[Shape]) -> anyhow::Result<()> {
-        let triangles = Triangles::new(shapes)?;
+        self.draw(shapes)?;
 
-        let previous_frame = (self.next_frame + FRAME_COUNT - 1) % FRAME_COUNT;
-        let previous_sync_object = self.frames[previous_frame].sync_object;
+        self.show_next_frame()
+    }
+
+    /// The same, with the open dialog of the system in front, such as the keyboard. A dialog only
+    /// appears and moves while the app calls this for each screen.
+    pub fn show_behind_dialog(&mut self, shapes: &[Shape]) -> anyhow::Result<()> {
+        self.draw(shapes)?;
+        self.frames[self.next_frame].draw_dialog()?;
+
+        self.show_next_frame()
+    }
+
+    /// Draws the shapes on the next frame.
+    fn draw(&mut self, shapes: &[Shape]) -> anyhow::Result<()> {
+        let triangles = Triangles::new(shapes)?;
         let frame = &mut self.frames[self.next_frame];
 
         frame.wait_until_drawn()?;
@@ -72,9 +85,15 @@ impl Gpu {
                 batch.index_count,
             )?;
         }
-        self.context.end_scene(frame)?;
 
-        frame.show_after(previous_sync_object)?;
+        self.context.end_scene(frame)
+    }
+
+    fn show_next_frame(&mut self) -> anyhow::Result<()> {
+        let previous_frame = (self.next_frame + FRAME_COUNT - 1) % FRAME_COUNT;
+        let previous_sync_object = self.frames[previous_frame].sync_object;
+
+        self.frames[self.next_frame].show_after(previous_sync_object)?;
         self.next_frame = (self.next_frame + 1) % FRAME_COUNT;
 
         Ok(())

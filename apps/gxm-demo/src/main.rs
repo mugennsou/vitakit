@@ -119,7 +119,9 @@ fn main() -> anyhow::Result<()> {
 
     gpu.free_texture(colored_texture)?;
 
-    show_borders_and_shadows(&mut gpu)
+    show_borders_and_shadows(&mut gpu)?;
+
+    show_keyboard(&mut gpu)
 }
 
 fn show_borders_and_shadows(gpu: &mut vitakit_gxm::Gpu) -> anyhow::Result<()> {
@@ -171,6 +173,23 @@ fn show_borders_and_shadows(gpu: &mut vitakit_gxm::Gpu) -> anyhow::Result<()> {
     }
 
     show_for_4_seconds(gpu, &shapes)
+}
+
+/// The keyboard of the system in front of a blue picture.
+fn show_keyboard(gpu: &mut vitakit_gxm::Gpu) -> anyhow::Result<()> {
+    let _keyboard = vitakit_input::Keyboard::open(&vitakit_input::KeyboardOptions {
+        title: "title",
+        text: "text",
+        kind: vitakit_input::KeyboardKind::All,
+        is_multiline: false,
+        is_password: false,
+    })?;
+
+    for _ in 0..4 * 60 {
+        gpu.show_behind_dialog(&[rectangle(0.0, 0.0, 960.0, 544.0, BLUE)])?;
+    }
+
+    Ok(())
 }
 
 /// There are 60 refreshes of the screen a second. The picture is drawn again for each, as a game
