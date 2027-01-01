@@ -26,15 +26,22 @@ const MAX_DOWNLOAD_SIZE: u64 = 16 * 1024 * 1024;
 const MAX_SIDE: u32 = 4096;
 
 pub struct Pictures {
-    /// To the thread that loads files of the app, and runs its code for pictures.
-    file_requests: mpsc::Sender<Request>,
-    /// To the thread that loads from the web. A slow server does not hold up the files.
-    web_requests: mpsc::Sender<Request>,
-    /// From both threads.
-    results: mpsc::Receiver<LoadResult>,
+    /// Loads files of the app, and runs its code for pictures.
+    files: Loader,
+    /// Loads from the web. A slow server does not hold up the files.
+    web: Loader,
     pictures: collections::HashMap<Request, Picture>,
     /// Counts the screens that were drawn.
     screen_number: u64,
+}
+
+/// A thread that loads one picture after the other.
+struct Loader {
+    requests: mpsc::Sender<Request>,
+    results: mpsc::Receiver<LoadResult>,
+    /// What the thread has not been asked for yet, the newest last.
+    waiting: Vec<Request>,
+    is_busy: bool,
 }
 
 /// A picture, and the size that it has to fill.
@@ -77,12 +84,9 @@ pub struct ReadyPicture {
 
 impl Pictures {
     pub fn new(agent: &ureq::Agent) -> anyhow::Result<Self> {
-        let (result_sender, results) = mpsc::channel();
-
         Ok(Self {
-            file_requests: start_thread(agent, &result_sender)?,
-            web_requests: start_thread(agent, &result_sender)?,
-            results,
+            files: Loader::start(agent)?,
+            web: Loader::start(agent)?,
             pictures: collections::HashMap::new(),
             screen_number: 0,
         })
@@ -105,12 +109,11 @@ impl Pictures {
         let screen_number = self.screen_number;
 
         let picture = self.pictures.entry(request).or_insert_with_key(|request| {
-            let requests = match is_on_web(&request.uri) {
-                true => &self.web_requests,
-                false => &self.file_requests,
+            let loader = match is_on_web(&request.uri) {
+                true => &mut self.web,
+                false => &mut self.files,
             };
-            // Fails only if the thread has ended, and then the picture never comes.
-            let _ = requests.send(request.clone());
+            loader.waiting.push(request.clone());
 
             Picture {
                 state: PictureState::Loading,
@@ -140,20 +143,26 @@ impl Pictures {
         })
     }
 
-    /// Hands pictures that were loaded to the GPU. Returns whether there were any.
+    /// Has to be called for each screen. Hands pictures that were loaded to the GPU, and lets the
+    /// next ones load. Returns whether there are new pictures.
     pub fn receive(&mut self, gpu: &vitakit_gxm::Gpu) -> anyhow::Result<bool> {
         let mut has_new = false;
-        for result in self.results.try_iter() {
-            let Some(picture) = self.pictures.get_mut(&result.request) else {
-                continue;
-            };
+        for loader in [&mut self.files, &mut self.web] {
+            if let Ok(result) = loader.results.try_recv() {
+                loader.is_busy = false;
 
-            picture.state = create_state(result.picture).unwrap_or_else(|error| {
-                log::error!("{} cannot be shown: {error:#}", result.request.uri);
+                let state = create_state(result.picture).unwrap_or_else(|error| {
+                    log::error!("{} cannot be shown: {error:#}", result.request.uri);
 
-                PictureState::Missing
-            });
-            has_new = true;
+                    PictureState::Missing
+                });
+                if let Some(picture) = self.pictures.get_mut(&result.request) {
+                    picture.state = state;
+                }
+                has_new = true;
+            }
+
+            loader.load_next(&mut self.pictures, self.screen_number);
         }
 
         if has_new {
@@ -219,20 +228,52 @@ impl Picture {
     }
 }
 
-fn start_thread(
-    agent: &ureq::Agent,
-    results: &mpsc::Sender<LoadResult>,
-) -> anyhow::Result<mpsc::Sender<Request>> {
-    let (sender, requests) = mpsc::channel();
-    let agent = agent.clone();
-    let results = results.clone();
-    thread::Builder::new()
-        .name("pictures".into())
-        .stack_size(1024 * 1024)
-        .spawn(move || load_pictures(&agent, &requests, &results))
-        .context("a thread that loads pictures did not start")?;
+impl Loader {
+    fn start(agent: &ureq::Agent) -> anyhow::Result<Self> {
+        let (request_sender, requests) = mpsc::channel();
+        let (result_sender, results) = mpsc::channel();
+        let agent = agent.clone();
+        thread::Builder::new()
+            .name("pictures".into())
+            .stack_size(1024 * 1024)
+            .spawn(move || load_pictures(&agent, &requests, &result_sender))
+            .context("a thread that loads pictures did not start")?;
 
-    Ok(sender)
+        Ok(Self {
+            requests: request_sender,
+            results,
+            waiting: Vec::new(),
+            is_busy: false,
+        })
+    }
+
+    /// Asks the thread for the next picture, if it has nothing to do. Forgets those that are not on
+    /// the screen anymore, such as after scrolling. They are requested again when they come back.
+    fn load_next(
+        &mut self,
+        pictures: &mut collections::HashMap<Request, Picture>,
+        screen_number: u64,
+    ) {
+        if self.is_busy {
+            return;
+        }
+
+        // The newest first, as the user has just scrolled there.
+        while let Some(request) = self.waiting.pop() {
+            let is_on_screen = pictures
+                .get(&request)
+                .is_some_and(|picture| picture.last_screen == screen_number);
+            if is_on_screen {
+                // Fails only if the thread has ended, and then the picture never comes.
+                let _ = self.requests.send(request);
+                self.is_busy = true;
+
+                return;
+            }
+
+            pictures.remove(&request);
+        }
+    }
 }
 
 /// Runs in its own thread, until the app ends.
@@ -241,17 +282,9 @@ fn load_pictures(
     requests: &mpsc::Receiver<Request>,
     results: &mpsc::Sender<LoadResult>,
 ) {
-    let mut waiting = Vec::new();
-    while let Ok(request) = requests.recv() {
-        waiting.push(request);
-
-        // The newest first: while the user scrolls, the older ones may be gone already.
-        while let Some(request) = waiting.pop() {
-            let picture = load_picture(agent, &request);
-            let _ = results.send(LoadResult { request, picture });
-
-            waiting.extend(requests.try_iter());
-        }
+    for request in requests {
+        let picture = load_picture(agent, &request);
+        let _ = results.send(LoadResult { request, picture });
     }
 }
 
