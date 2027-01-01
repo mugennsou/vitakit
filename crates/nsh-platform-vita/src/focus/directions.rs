@@ -15,9 +15,12 @@ const CENTER_FACTOR: f32 = 0.01;
 const SHARED_EDGE: f32 = 1.0;
 
 /// How far it is to a view. Any view that is straight ahead counts as closer than one that is not.
+/// Of those straight ahead, the ones in the same list come first, even if the user has to scroll
+/// there. So the focus does not leave a list before its end.
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
 struct Distance {
     is_to_the_side: bool,
+    leaves_list: bool,
     length: f32,
 }
 
@@ -83,8 +86,11 @@ fn find_distance(from: &Place, to: &Place, direction_x: f32, direction_y: f32) -
     // Of two views that are equally far, the one whose center is closer wins.
     let center_offset = (x * direction_y).abs() + (y * direction_x).abs();
 
+    let is_to_the_side = space > -SHARED_EDGE;
+
     Some(Distance {
-        is_to_the_side: space > -SHARED_EDGE,
+        is_to_the_side,
+        leaves_list: !is_to_the_side && from.is_in_list_without(to),
         length: ahead + space.max(0.0) * SIDEWAYS_FACTOR + center_offset * CENTER_FACTOR,
     })
 }

@@ -576,11 +576,7 @@ impl View {
 impl Place {
     /// Whether a place on the screen is on the visible part of the view.
     pub fn contains(&self, x: f32, y: f32) -> bool {
-        let visible = self.clip.overlap(&self.area());
-        let is_in_width = x >= visible.x && x < visible.right();
-        let is_in_height = y >= visible.y && y < visible.bottom();
-
-        is_in_width && is_in_height
+        is_in_area(&self.clip.overlap(&self.area()), x, y)
     }
 
     pub fn is_visible(&self) -> bool {
@@ -590,6 +586,15 @@ impl Place {
     /// Whether the user sees the middle of the view, and not only an edge.
     pub fn is_mostly_visible(&self) -> bool {
         self.contains(self.center_x(), self.center_y())
+    }
+
+    /// Whether this view is in one that scrolls, and the other view is outside of that.
+    pub fn is_in_list_without(&self, other: &Self) -> bool {
+        let is_in_same_list = other.scroll_view == self.scroll_view;
+        // The other view may be in a list of its own that is inside of this one.
+        let is_within_list = is_in_area(&self.clip, other.center_x(), other.center_y());
+
+        self.scroll_view.is_some() && !is_in_same_list && !is_within_list
     }
 
     /// The same view without what is cut off.
@@ -634,6 +639,13 @@ impl Place {
     pub fn center_y(&self) -> f32 {
         self.y + self.height / 2.0
     }
+}
+
+fn is_in_area(area: &vitakit_gxm::Area, x: f32, y: f32) -> bool {
+    let is_in_width = x >= area.x && x < area.right();
+    let is_in_height = y >= area.y && y < area.bottom();
+
+    is_in_width && is_in_height
 }
 
 fn is_supported_kind(kind: nsh_core::ViewKind) -> bool {
