@@ -27,6 +27,7 @@
 - Do not ask users to set environment variables, and do not assume that any are set or unset. A command sets what its child processes need by itself.
 - Do not assume that the developer uses a certain operating system. Prefer the standard library and crates that work on macOS, Windows and Linux.
 - Use a maintained crate before writing your own code.
+- Crates that are not named after vitakit, such as `nsh-platform-vita`, do not recommend `vitakit-*` crates in comments or messages. They name the general interface instead, such as the crate `log`. Crates named after vitakit may mention each other.
 - Build only what was asked. Ask when a requirement is unclear.
 - Write everything in English. Only `README_CN` may be in Chinese.
 - Write READMEs and test code only when asked.
