@@ -3,10 +3,10 @@
 //! On the way there, everything is made of pieces with four corners. A plain rectangle and an
 //! image are one piece each, and a rectangle with round corners is many.
 
-use std::ptr;
+use std::{array, ptr};
 
 use crate::{
-    Image, Rectangle, SCREEN_HEIGHT, SCREEN_WIDTH, Texture,
+    Area, Image, Rectangle, Texture,
     gpu_memory::{GpuMemory, MemoryKind},
 };
 
@@ -14,7 +14,7 @@ use crate::{
 /// which cannot count more corners than these have.
 const MAX_PIECES: usize = 16384;
 
-const CORNERS_PER_PIECE: usize = 4;
+pub const CORNERS_PER_PIECE: usize = 4;
 /// Two triangles, each given by the numbers of its three corners.
 const PIECE_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
@@ -29,6 +29,8 @@ const DEPTH: f32 = 0.5;
 pub enum Shape<'a> {
     Rectangle(Rectangle),
     Image(Image<'a>),
+    /// Draws nothing. The shapes after it are only shown in this area, until the next one.
+    Clip(Area),
 }
 
 /// A corner, as the shaders read it. Each shader uses what it needs.
@@ -48,6 +50,22 @@ impl Vertex {
             position: [x, y, DEPTH],
             color,
             texture_place,
+        }
+    }
+
+    /// A corner on the line to another one. `part` is how far it is along the line, from 0 to 1.
+    pub fn mix(&self, other: &Self, part: f32) -> Self {
+        let mix = |from: f32, to: f32| from + (to - from) * part;
+        let mix_color = |index: usize| {
+            mix(f32::from(self.color[index]), f32::from(other.color[index])).round() as u8
+        };
+
+        Self {
+            position: array::from_fn(|index| mix(self.position[index], other.position[index])),
+            color: array::from_fn(mix_color),
+            texture_place: array::from_fn(|index| {
+                mix(self.texture_place[index], other.texture_place[index])
+            }),
         }
     }
 }
@@ -81,10 +99,10 @@ impl<'a> Triangles<'a> {
     /// same memory would shine through.
     pub fn new(shapes: &[Shape<'a>]) -> anyhow::Result<Self> {
         let background = Rectangle {
-            x: 0.0,
-            y: 0.0,
-            width: SCREEN_WIDTH as f32,
-            height: SCREEN_HEIGHT as f32,
+            x: Area::SCREEN.x,
+            y: Area::SCREEN.y,
+            width: Area::SCREEN.width,
+            height: Area::SCREEN.height,
             color: [0, 0, 0, 255],
             corner_radii: [0.0; 4],
         };
@@ -94,15 +112,19 @@ impl<'a> Triangles<'a> {
             batches: Vec::new(),
         };
         triangles.add(Paint::VertexColors, &background.create_vertices());
+
+        let mut area = Area::SCREEN;
         for shape in shapes {
             match shape {
                 Shape::Rectangle(rectangle) => {
-                    triangles.add(Paint::VertexColors, &rectangle.create_vertices());
+                    let vertices = area.cut(&rectangle.create_vertices());
+                    triangles.add(Paint::VertexColors, &vertices);
                 }
                 Shape::Image(image) => {
                     let paint = Paint::Texture(image.texture, image.color);
-                    triangles.add(paint, &image.create_vertices());
+                    triangles.add(paint, &area.cut(&image.create_vertices()));
                 }
+                Shape::Clip(new_area) => area = *new_area,
             }
         }
         anyhow::ensure!(
@@ -116,6 +138,11 @@ impl<'a> Triangles<'a> {
 
     /// Adds pieces to the last batch, or starts a new one if they are painted differently.
     fn add(&mut self, paint: Paint<'a>, vertices: &[Vertex]) {
+        // Nothing is left of a shape outside of its area.
+        if vertices.is_empty() {
+            return;
+        }
+
         let first_index = count_indices(self.vertices.len());
         let index_count = count_indices(vertices.len());
         self.vertices.extend(vertices);

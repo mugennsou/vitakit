@@ -1,5 +1,6 @@
 //! Draws on the PlayStation Vita's screen with its GPU, through the system library sceGxm.
 
+mod area;
 mod context;
 mod frame;
 mod gpu;
@@ -12,6 +13,7 @@ mod triangles;
 
 use std::ffi;
 
+pub use area::Area;
 pub use gpu::Gpu;
 pub use rectangle::Rectangle;
 pub use texture::{Image, Texture, TexturePart};

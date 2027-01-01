@@ -6,7 +6,7 @@
 
 use std::f32::consts;
 
-use crate::triangles::Vertex;
+use crate::{area, triangles::Vertex};
 
 /// In pixels, from the top left corner of the screen.
 #[derive(Clone, Copy, Debug)]
@@ -76,22 +76,13 @@ impl Rectangle {
         edge
     }
 
-    /// Cuts the shape into pieces that all start at the first point and spread out like a fan.
     fn fill_inside(&self, edge: &[EdgePoint]) -> Vec<Vertex> {
-        let mut vertices = Vec::new();
-        for index in (1..edge.len() - 1).step_by(2) {
-            // If no point is left for the last piece, it ends at the first one and is a triangle.
-            let last = (index + 2) % edge.len();
+        let corners: Vec<Vertex> = edge
+            .iter()
+            .map(|point| colored(point.inner, self.color))
+            .collect();
 
-            vertices.extend([
-                colored(edge[0].inner, self.color),
-                colored(edge[index].inner, self.color),
-                colored(edge[index + 1].inner, self.color),
-                colored(edge[last].inner, self.color),
-            ]);
-        }
-
-        vertices
+        area::split_into_pieces(&corners)
     }
 
     /// One piece between each point of the edge and the next. The GPU mixes the colors in between.

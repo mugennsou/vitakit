@@ -1,6 +1,6 @@
 //! Shows everything that `vitakit-gxm` can do, each picture for 4 seconds.
 
-use vitakit_gxm::{Image, Rectangle, Shape, Texture, TexturePart};
+use vitakit_gxm::{Area, Image, Rectangle, Shape, Texture, TexturePart};
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 const GREEN: [u8; 4] = [0, 255, 0, 255];
@@ -63,6 +63,27 @@ fn main() -> anyhow::Result<()> {
             rectangle(40.0, 192.0, 880.0, 280.0, HALF_WHITE),
             image(360.0, 252.0, &texture, whole_texture, HALF_WHITE),
         ],
+    )?;
+
+    // The same rectangles as before and an image, of which only the middle is shown.
+    let middle = Area {
+        x: 200.0,
+        y: 132.0,
+        width: 560.0,
+        height: 280.0,
+    };
+    show_for_4_seconds(
+        &mut gpu,
+        &[
+            Shape::Clip(middle),
+            rounded(80.0, 72.0, 240.0, 240.0, RED, [40.0; 4]),
+            rounded(360.0, 72.0, 240.0, 240.0, GREEN, [120.0; 4]),
+            rounded(640.0, 72.0, 240.0, 240.0, BLUE, [0.0, 20.0, 60.0, 120.0]),
+            image(360.0, 252.0, &texture, whole_texture, HALF_WHITE),
+            // This one is shown as a whole again.
+            Shape::Clip(Area::SCREEN),
+            rounded(40.0, 432.0, 880.0, 60.0, HALF_WHITE, [24.0; 4]),
+        ],
     )
 }
 
@@ -72,6 +93,7 @@ fn show_for_4_seconds(gpu: &mut vitakit_gxm::Gpu, shapes: &[Shape]) -> anyhow::R
     for _ in 0..2 * 60 {
         gpu.show(shapes)?;
     }
+
     for _ in 0..2 * 60 {
         gpu.wait_for_refresh()?;
     }
