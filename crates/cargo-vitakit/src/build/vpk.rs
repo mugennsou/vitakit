@@ -1,6 +1,7 @@
-//! Writes the `.vpk`, a zip file with fixed names for the program and its description.
+//! Writes the `.vpk`, a zip file with fixed names for the program and its description. The files in
+//! the `assets` directory of the app go into it too.
 
-use std::{fs, io::Write as _};
+use std::{fs, io, io::Write as _};
 
 use cargo_metadata::camino;
 use zip::write;
@@ -22,7 +23,29 @@ pub fn create_vpk(
     vpk.write_all(eboot_bytes)?;
     vpk.start_file("sce_sys/param.sfo", write::SimpleFileOptions::default())?;
     vpk.write_all(sfo_bytes)?;
+    add_assets(&mut vpk, app)?;
     vpk.finish()?;
 
     Ok(vpk_path)
+}
+
+/// The app finds `assets/a.png` at `app0:/assets/a.png`.
+fn add_assets(vpk: &mut zip::ZipWriter<fs::File>, app: &App) -> anyhow::Result<()> {
+    let assets_directory = app.directory.join("assets");
+    if !assets_directory.exists() {
+        return Ok(());
+    }
+
+    for entry in walkdir::WalkDir::new(&assets_directory).sort_by_file_name() {
+        let entry = entry?;
+        if !entry.file_type().is_file() {
+            continue;
+        }
+
+        let path_in_app = entry.path().strip_prefix(&app.directory)?;
+        vpk.start_file_from_path(path_in_app, write::SimpleFileOptions::default())?;
+        io::copy(&mut fs::File::open(entry.path())?, vpk)?;
+    }
+
+    Ok(())
 }
