@@ -10,7 +10,7 @@ use crate::text::TextBlock;
 /// The usual distance between two lines, for a font size of 1.
 const LINE_HEIGHT: f32 = 1.2;
 
-/// Styles of this weight and above get a bold font. Regular is 400, and bold 700.
+/// Styles of this weight and above ask for a bold font. Regular is 400, and bold 700.
 const BOLD_FROM: u16 = 600;
 
 pub struct VitaTextEngine {
@@ -53,14 +53,21 @@ impl TextEngine for VitaTextEngine {
         buffer.set_ellipsize(find_ellipsis(text));
 
         let mut fonts = self.fonts.borrow_mut();
+        let app_families = self.find_app_families(&style, &fonts);
         let runs = fonts
-            .split(&text.text, is_japanese(text))
+            .split(&text.text, &app_families, is_japanese(text))
             .unwrap_or_else(|error| panic!("{error:#}"));
         self.warn_about_missing_fonts(&style, &runs);
+
+        let mut find_font = |family| fonts.find_closest(family, style.font_weight, style.italic);
+        let font_of_empty_text = find_font(&Family::Latin);
+        let parts: Vec<_> = runs
+            .iter()
+            .map(|run| (run.text, find_font(&run.family)))
+            .collect();
         buffer.set_rich_text(
-            runs.iter()
-                .map(|run| (run.text, find_font(&style, run.family))),
-            &find_font(&style, Family::Latin),
+            parts,
+            &font_of_empty_text,
             cosmic_text::Shaping::Advanced,
             find_alignment(text.align),
         );
@@ -144,6 +151,14 @@ impl TextEngine for VitaTextEngine {
             prepared.color,
         )))
     }
+
+    /// Takes a font from the app, which can then name it in styles.
+    fn register_font(&self, data: &[u8]) -> Result<(), String> {
+        self.fonts
+            .borrow_mut()
+            .add_app_font(data)
+            .map_err(|error| format!("{error:#}"))
+    }
 }
 
 impl VitaTextEngine {
@@ -159,11 +174,35 @@ impl VitaTextEngine {
         text.shape_until_scroll(&mut self.fonts.borrow_mut().system, false);
     }
 
-    /// Only the Latin family has bold and italic fonts. The others show the regular one.
+    /// The families that a style names, as far as the app has added them. The best comes first.
+    fn find_app_families(&self, style: &nsh_core::ResolvedTextStyle, fonts: &Fonts) -> Vec<Family> {
+        let Some(names) = style.font_family.map(|families| families.name()) else {
+            return Vec::new();
+        };
+
+        let mut app_families = Vec::new();
+        for name in nsh_core::font_families(&names) {
+            // Names such as `sans-serif` stand for the fonts of the system.
+            let nsh_core::FamilyName::Named(name) = name else {
+                break;
+            };
+            match fonts.find_app_family(name) {
+                Some(family) => app_families.push(family),
+                None => self.warn(format!("The app has not added a font named {name:?}")),
+            }
+        }
+
+        app_families
+    }
+
+    /// Of the system's families, only the Latin one has bold and italic fonts. The others show the
+    /// regular one.
     fn warn_about_missing_fonts(&self, style: &nsh_core::ResolvedTextStyle, runs: &[Run]) {
         let is_regular = style.font_weight < BOLD_FROM && !style.italic;
-        let is_latin = runs.iter().all(|run| run.family == Family::Latin);
-        if !is_regular && !is_latin {
+        let needs_regular = runs
+            .iter()
+            .any(|run| matches!(run.family, Family::Chinese | Family::Japanese));
+        if !is_regular && needs_regular {
             self.warn("The Vita has no bold or italic font for Chinese and Japanese".to_string());
         }
     }
@@ -208,6 +247,7 @@ fn is_supported(text: &nsh_core::AttributedText, style: &nsh_core::ResolvedTextS
     let supported_style = nsh_core::ResolvedTextStyle {
         color: style.color,
         font_size: style.font_size,
+        font_family: style.font_family,
         font_weight: style.font_weight,
         italic: style.italic,
         line_height: style.line_height,
@@ -269,26 +309,6 @@ fn find_line_height(style: &nsh_core::ResolvedTextStyle) -> f32 {
         0.0 => style.font_size.0 * LINE_HEIGHT,
         line_height => line_height,
     }
-}
-
-/// The font of the family that is closest to the style. The Latin family has a regular and a
-/// bold font, each upright and italic. The others only have a regular one.
-fn find_font(style: &nsh_core::ResolvedTextStyle, family: Family) -> cosmic_text::Attrs<'static> {
-    let regular_font = cosmic_text::Attrs::new().family(cosmic_text::Family::Name(family.name()));
-    if family != Family::Latin {
-        return regular_font;
-    }
-
-    let weight = match style.font_weight {
-        ..BOLD_FROM => cosmic_text::Weight::NORMAL,
-        BOLD_FROM.. => cosmic_text::Weight::BOLD,
-    };
-    let slant = match style.italic {
-        true => cosmic_text::Style::Italic,
-        false => cosmic_text::Style::Normal,
-    };
-
-    regular_font.weight(weight).style(slant)
 }
 
 fn find_alignment(align: nsh_core::TextAlign) -> Option<cosmic_text::Align> {

@@ -41,7 +41,7 @@ impl Fonts {
     /// Finds a font for each part of the text, and prepares the lines.
     fn lay_out(&mut self, text: &str, font_size: f32) -> anyhow::Result<cosmic_text::Buffer> {
         let is_japanese = false;
-        let runs = self.split(text, is_japanese)?;
+        let runs = self.split(text, &[], is_japanese)?;
         let parts = runs.iter().map(|run| {
             let family = cosmic_text::Family::Name(run.family.name());
             (run.text, cosmic_text::Attrs::new().family(family))
