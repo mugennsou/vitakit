@@ -1,0 +1,172 @@
+//! Pages and dialogs. The user leaves them with the button that cancels.
+//!
+//! A stack holds pages, and only shows the last one. A dialog covers the whole screen, wherever the
+//! app puts it.
+
+use super::{Place, View, Views};
+
+impl Views {
+    /// Has to be called after the app has changed something. Finds out which pages are shown, and
+    /// tells NSH how large pages and dialogs are.
+    pub fn update_pages(&mut self) {
+        let stacks: Vec<nsh_core::NodeId> = self
+            .views
+            .iter()
+            .filter(|(_, view)| view.kind == nsh_core::ViewKind::Stack)
+            .map(|(id, _)| *id)
+            .collect();
+        for stack in stacks {
+            self.update_stack(stack);
+        }
+
+        let screen_size = nsh_core::Size::new(
+            nsh_core::Points(vitakit_gxm::SCREEN_WIDTH as f32),
+            nsh_core::Points(vitakit_gxm::SCREEN_HEIGHT as f32),
+        );
+        for dialog in self.dialogs.clone() {
+            self.set_page_size(dialog, screen_size);
+        }
+    }
+
+    /// Leaves the page or closes the dialog that the user sees. Nothing happens on the first page.
+    pub fn go_back(&mut self) {
+        let front_places = self.front_places();
+        let stack = front_places.iter().rfind(|place| {
+            self.views[&place.id]
+                .stack
+                .takes_back(|page| self.views[&page].keeps_user)
+        });
+
+        if let Some(stack) = stack {
+            self.leave_page(stack.id);
+        } else if let Some(dialog) = self.find_front_dialog() {
+            self.close_dialog(dialog);
+        }
+    }
+
+    /// The places that the user can reach: those in the dialog in front, or all if there is none.
+    pub(super) fn front_places(&self) -> Vec<Place> {
+        let mut places = self.places();
+        let dialog = self.find_front_dialog();
+        if let Some(index) = places.iter().position(|place| Some(place.id) == dialog) {
+            places.drain(..index);
+        }
+
+        places
+    }
+
+    /// Whether a dialog is part of the app at the moment, and not on a page that is covered.
+    pub(super) fn is_dialog_open(&self, dialog: nsh_core::NodeId) -> bool {
+        let mut id = dialog;
+        while id != nsh_core::ROOT_ID {
+            let view = &self.views[&id];
+            match view.parent {
+                Some(parent) if !view.is_hidden && !view.is_away => id = parent,
+                _ => return false,
+            }
+        }
+
+        true
+    }
+
+    fn find_front_dialog(&self) -> Option<nsh_core::NodeId> {
+        let mut open_dialogs = self.dialogs.iter().filter(|id| self.is_dialog_open(**id));
+
+        open_dialogs.next_back().copied()
+    }
+
+    fn update_stack(&mut self, stack: nsh_core::NodeId) {
+        let pages: Vec<nsh_core::NodeId> = self.views[&stack]
+            .children
+            .iter()
+            .filter(|child| self.views[child].kind == nsh_core::ViewKind::Screen)
+            .copied()
+            .collect();
+
+        let Some(view) = self.views.get_mut(&stack) else {
+            return;
+        };
+        // A page that the user has left stays away until the app removes it.
+        view.stack.reconcile(&pages);
+        let front_page = view.stack.top();
+        let size = view.frame.size;
+
+        for page in pages {
+            self.edit(page, |view| view.is_away = Some(page) != front_page);
+            self.set_page_size(page, size);
+            self.choose_header(page);
+        }
+    }
+
+    /// A page can have several headers, and shows the one that the app has chosen.
+    fn choose_header(&mut self, page: nsh_core::NodeId) {
+        let header = self.views[&page].header;
+        for child in self.views[&page].children.clone() {
+            self.edit(child, |view| {
+                if view.kind == nsh_core::ViewKind::HeaderItem {
+                    view.is_away = Some(child) != header;
+                }
+            });
+        }
+    }
+
+    /// NSH arranges what is on a page or a dialog once it knows the size.
+    fn set_page_size(&mut self, id: nsh_core::NodeId, size: nsh_core::Size<nsh_core::Points>) {
+        let mut is_new_size = false;
+        self.edit(id, |view| {
+            is_new_size = view.page_size != Some(size);
+            view.page_size = Some(size);
+            view.frame = nsh_core::Bounds::new(nsh_core::Point::default(), size);
+        });
+
+        if is_new_size {
+            self.nsh
+                .set_root_size(id, size, nsh_core::EdgeInsets::default());
+        }
+    }
+
+    fn leave_page(&mut self, stack: nsh_core::NodeId) {
+        let Some(page) = self.views[&stack].stack.top() else {
+            return;
+        };
+        self.send(page, nsh_core::EventKind::BackRequest);
+        if self.views[&page].keeps_user {
+            return;
+        }
+
+        // Shows the page below at once. The app removes this one when it gets the event.
+        self.edit(stack, |view| {
+            view.stack.pop();
+        });
+        self.update_stack(stack);
+        self.have_changed = true;
+        self.send(page, nsh_core::EventKind::Dismiss);
+    }
+
+    fn close_dialog(&mut self, dialog: nsh_core::NodeId) {
+        let reason = nsh_core::PayloadValue::Str("cancel".into());
+        self.nsh.dispatch_event(
+            dialog,
+            nsh_core::EventKind::RequestClose,
+            nsh_core::EventPayload::Map(vec![("reason", reason)]),
+        );
+        if self.views[&dialog].keeps_user {
+            return;
+        }
+
+        self.edit(dialog, |view| view.is_away = true);
+        self.have_changed = true;
+        self.send(dialog, nsh_core::EventKind::Dismiss);
+    }
+
+    fn send(&self, view: nsh_core::NodeId, event: nsh_core::EventKind) {
+        self.nsh
+            .dispatch_event(view, event, nsh_core::EventPayload::None);
+    }
+
+    fn edit(&mut self, id: nsh_core::NodeId, change: impl FnOnce(&mut View)) {
+        if let Some(view) = self.views.get_mut(&id) {
+            change(view);
+        }
+    }
+}

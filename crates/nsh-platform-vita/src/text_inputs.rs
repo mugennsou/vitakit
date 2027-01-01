@@ -96,6 +96,7 @@ impl TextInput {
             },
             is_multiline: self.config.multiline,
             is_password: self.config.secure,
+            max_length: self.config.max_length.unwrap_or(u32::MAX) as usize,
         })
     }
 
@@ -140,12 +141,18 @@ impl Typing {
     }
 
     /// Opens the keyboard if the view that was pressed is a text input.
-    pub fn start(&mut self, view: nsh_core::NodeId, views: &mut Views) -> anyhow::Result<()> {
-        if let Some(input) = views.find_input(view) {
-            self.open = Some((view, input.open_keyboard()?));
+    pub fn start(&mut self, view: nsh_core::NodeId, views: &mut Views) {
+        let Some(input) = views.find_input(view) else {
+            return;
+        };
+        if !input.config.editable {
+            return;
         }
 
-        Ok(())
+        match input.open_keyboard() {
+            Ok(keyboard) => self.open = Some((view, keyboard)),
+            Err(error) => log::error!("the keyboard does not open: {error:#}"),
+        }
     }
 
     /// Has to be called for each screen. Tells the app what the user wrote.

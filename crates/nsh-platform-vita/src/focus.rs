@@ -28,6 +28,9 @@ const SIDEWAYS_FACTOR: f32 = 3.0;
 /// Small, so that it only decides between views that are equally far otherwise.
 const CENTER_FACTOR: f32 = 0.01;
 
+/// How many views to remember that had the focus.
+const MAX_EARLIER_VIEWS: usize = 100;
+
 pub struct Focus {
     /// Tells NSH what the user does.
     nsh: nsh_engine::EngineControl,
@@ -35,6 +38,8 @@ pub struct Focus {
     confirm_button: PadButton,
     /// The view with the focus. None if the app has no view that can be pressed.
     view: Option<nsh_core::NodeId>,
+    /// The views that had the focus before, the newest last.
+    earlier_views: Vec<nsh_core::NodeId>,
     /// What holds the view down at the moment.
     pressed_with: Option<PressedWith>,
     /// A finger that does not press yet.
@@ -62,6 +67,7 @@ impl Focus {
             nsh,
             confirm_button,
             view: None,
+            earlier_views: Vec::new(),
             pressed_with: None,
             waiting_finger: None,
         }
@@ -111,12 +117,18 @@ impl Focus {
         }
     }
 
-    /// Gives the focus to the first view if none has it, or if the one that had it cannot be
-    /// pressed anymore.
+    /// Finds another view for the focus if none has it, or if the one that had it cannot be pressed
+    /// anymore. After a page or a dialog, this is the view that had it before.
     fn check_view(&mut self, places: &[Place]) {
         let is_there = places.iter().any(|place| Some(place.id) == self.view);
         if !is_there {
-            self.set_view(places.first().map(|place| place.id));
+            let mut earlier_views = self.earlier_views.iter().rev();
+            let earlier_view = earlier_views
+                .find(|view| places.iter().any(|place| place.id == **view))
+                .copied();
+            let first_view = places.first().map(|place| place.id);
+
+            self.set_view(earlier_view.or(first_view));
         }
     }
 
@@ -141,6 +153,8 @@ impl Focus {
                     self.press(PressedWith::ConfirmButton);
                 }
             }
+            // The other one of these two cancels.
+            PadButton::Circle | PadButton::Cross => views.go_back(),
             _ => {}
         }
     }
@@ -237,6 +251,12 @@ impl Focus {
             self.end_press();
             self.nsh.set_states(old_view, 0);
             self.send(nsh_core::EventKind::Blur);
+
+            self.earlier_views.retain(|view| *view != old_view);
+            self.earlier_views.push(old_view);
+            if self.earlier_views.len() > MAX_EARLIER_VIEWS {
+                self.earlier_views.remove(0);
+            }
         }
 
         self.view = view;

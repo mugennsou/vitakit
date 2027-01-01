@@ -1,5 +1,5 @@
 //! Shows what NSH can do on the Vita: a picture, a text that the user can change, a number
-//! with buttons that change it, and a long list.
+//! with buttons that change it, and a long list whose rows open a page with a dialog.
 
 use nsh_core::{element, prelude::*};
 
@@ -13,8 +13,23 @@ fn main() -> anyhow::Result<()> {
 #[component]
 fn HelloNsh() -> impl IntoElement {
     let number = signal(0);
+    let opened_row = signal(None);
     log::info!("数字从 {} 开始", number.get());
 
+    // The button that cancels goes back to the page below.
+    nsh_base::nav_stack()
+        .flex_1()
+        .child(nsh_base::nav_page().child(home(number, opened_row)))
+        .child(element::dynamic(move || {
+            opened_row.get().map(|row| {
+                nsh_base::nav_page()
+                    .on_dismiss(move || opened_row.set(None))
+                    .child(details(row, number))
+            })
+        }))
+}
+
+fn home(number: Signal<i32>, opened_row: Signal<Option<i32>>) -> impl IntoElement {
     view()
         .flex_1()
         .flex_row()
@@ -25,15 +40,82 @@ fn HelloNsh() -> impl IntoElement {
         .child(
             // Only the rows near the screen exist, so a list can be as long as it wants.
             list(1000, move |row| {
-                let set_number = move || number.set(row.index() as i32);
+                let open = move || opened_row.set(Some(row.index() as i32));
 
                 // The space below the button separates the rows.
                 view()
                     .pb(px(12.0))
-                    .child(button(move || format!("第 {} 行", row.index()), set_number))
+                    .child(button(move || format!("第 {} 行", row.index()), open))
             })
             .flex_1(),
         )
+}
+
+/// The page of a row.
+fn details(row: i32, number: Signal<i32>) -> impl IntoElement {
+    let is_asking = signal(false);
+
+    view()
+        .flex_1()
+        .p(px(40.0))
+        .gap(px(24.0))
+        .bg(rgb(0x1e1e2e))
+        .child(
+            text(format!("这是第 {row} 行的页面"))
+                .text_size(px(40.0))
+                .text_color(rgb(TEXT_COLOR)),
+        )
+        .child(
+            text(move || format!("数字现在是 {}，按取消键返回", number.get()))
+                .text_size(px(24.0))
+                .text_color(rgb(TEXT_COLOR)),
+        )
+        .child(button(
+            move || format!("把数字改成 {row}"),
+            move || is_asking.set(true),
+        ))
+        .child(element::dynamic(move || {
+            is_asking.get().then(|| {
+                let close = move || is_asking.set(false);
+                let change = move || {
+                    number.set(row);
+                    close();
+                };
+
+                question(format!("真的要改成 {row} 吗？"), change, close)
+            })
+        }))
+}
+
+/// A dialog in the middle of the screen. What is behind it gets darker.
+fn question(
+    question: String,
+    on_yes: impl Fn() + 'static,
+    close: impl Fn() + Copy + 'static,
+) -> impl IntoElement {
+    nsh_base::dialog().on_close(close).child(
+        view()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x000000a0))
+            .child(
+                view()
+                    .w(px(480.0))
+                    .p(px(24.0))
+                    .gap(px(16.0))
+                    .rounded(px(16.0))
+                    .bg(rgb(0x313244))
+                    .shadow_lg()
+                    .child(
+                        text(question)
+                            .text_size(px(28.0))
+                            .text_color(rgb(TEXT_COLOR)),
+                    )
+                    .child(button(|| "改".into(), on_yes))
+                    .child(button(|| "不改".into(), close)),
+            ),
+    )
 }
 
 fn counter(number: Signal<i32>) -> impl IntoElement {

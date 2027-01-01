@@ -1,10 +1,12 @@
 //! The views of the app, as NSH last described them.
 
+mod pages;
 mod shapes;
 
 use std::{collections, sync::Arc};
 
 use anyhow::Context as _;
+use nsh_core::navigation;
 
 use crate::{
     pictures::Pictures,
@@ -18,6 +20,8 @@ const SCROLL_MARGIN: f32 = 40.0;
 
 pub struct Views {
     views: collections::HashMap<nsh_core::NodeId, View>,
+    /// All dialogs, the newest last. Some may not be open.
+    dialogs: Vec<nsh_core::NodeId>,
     glyph_pictures: GlyphPictures,
     pictures: Pictures,
     /// For the texts of inputs. NSH has its own for all other texts.
@@ -29,6 +33,7 @@ pub struct Views {
 }
 
 struct View {
+    kind: nsh_core::ViewKind,
     /// The place in the parent and the size.
     frame: nsh_core::Bounds<nsh_core::Points>,
     background: nsh_core::Color,
@@ -50,6 +55,16 @@ struct View {
     is_disabled: bool,
     /// Neither the view nor its children are shown.
     is_hidden: bool,
+    /// This is a page below another one, or a page or a dialog that the user has left.
+    is_away: bool,
+    /// Only for stacks: the pages in it.
+    stack: navigation::Stack,
+    /// Only for pages and dialogs: the size that NSH knows.
+    page_size: Option<nsh_core::Size<nsh_core::Points>>,
+    /// Only for pages and dialogs: the user cannot leave it with a button.
+    keeps_user: bool,
+    /// Only for pages: the view to show at the top.
+    header: Option<nsh_core::NodeId>,
     /// Only for views that scroll.
     scroll: Option<Scroll>,
     parent: Option<nsh_core::NodeId>,
@@ -82,6 +97,7 @@ struct Scroll {
 }
 
 /// Where a view is on the screen.
+#[derive(Clone)]
 pub struct Place {
     pub id: nsh_core::NodeId,
     /// What a finger on this view presses: the view itself, or else the closest one around it
@@ -110,6 +126,7 @@ impl Views {
     ) -> Self {
         Self {
             views: collections::HashMap::from([(nsh_core::ROOT_ID, View::default())]),
+            dialogs: Vec::new(),
             glyph_pictures,
             text_engine,
             pictures,
@@ -122,32 +139,17 @@ impl Views {
         self.have_changed = true;
 
         match change {
-            nsh_core::MountItem::Create {
-                id,
-                kind:
-                    nsh_core::ViewKind::View | nsh_core::ViewKind::Text | nsh_core::ViewKind::Image,
-            } => {
-                self.views.insert(id, View::default());
-            }
-            nsh_core::MountItem::Create {
-                id,
-                kind: nsh_core::ViewKind::Scroll,
-            } => {
+            nsh_core::MountItem::Create { id, kind } if is_supported_kind(kind) => {
                 let view = View {
-                    scroll: Some(Scroll::default()),
+                    kind,
+                    scroll: (kind == nsh_core::ViewKind::Scroll).then(Scroll::default),
+                    input: (kind == nsh_core::ViewKind::Input).then(Box::default),
                     ..View::default()
                 };
                 self.views.insert(id, view);
-            }
-            nsh_core::MountItem::Create {
-                id,
-                kind: nsh_core::ViewKind::Input,
-            } => {
-                let view = View {
-                    input: Some(Box::default()),
-                    ..View::default()
-                };
-                self.views.insert(id, view);
+                if kind == nsh_core::ViewKind::Modal {
+                    self.dialogs.push(id);
+                }
             }
             nsh_core::MountItem::Insert {
                 parent,
@@ -158,6 +160,7 @@ impl Views {
             nsh_core::MountItem::Delete { id } => {
                 self.remove(id);
                 self.views.remove(&id);
+                self.dialogs.retain(|dialog| *dialog != id);
             }
             nsh_core::MountItem::Frame { id, frame } => {
                 self.view(id)?.frame = frame;
@@ -223,6 +226,14 @@ impl Views {
                     position: options.position,
                 });
             }
+            nsh_core::MountItem::ScreenConfig { id, config } => {
+                let view = self.view(id)?;
+                view.keeps_user = config.prevent_back;
+                view.header = config.header_view;
+            }
+            nsh_core::MountItem::ModalConfig { id, config } => {
+                self.view(id)?.keeps_user = !config.close_on_escape;
+            }
             nsh_core::MountItem::Input { id, config } => {
                 if let Some(input) = self.find_input(id) {
                     input.config = *config;
@@ -242,7 +253,7 @@ impl Views {
                 self.show_input(id);
             }
             nsh_core::MountItem::Events { id, events }
-                if are_supported(events) || self.find_input(id).is_some() =>
+                if are_supported(events, self.view(id)?.kind) =>
             {
                 self.view(id)?.is_pressable = events.contains(nsh_core::EventKind::Press);
             }
@@ -289,7 +300,7 @@ impl Views {
 
     /// The views that can be pressed, from back to front.
     pub fn pressable_places(&self) -> Vec<Place> {
-        let mut places = self.places();
+        let mut places = self.front_places();
         places.retain(|place| place.pressed_view == Some(place.id));
 
         places
@@ -470,6 +481,7 @@ impl Views {
     }
 
     /// Where all views are, from back to front: a view, and then its children in front of it.
+    /// Dialogs are in front of everything else.
     fn places(&self) -> Vec<Place> {
         let root = Place {
             id: nsh_core::ROOT_ID,
@@ -484,7 +496,16 @@ impl Views {
         };
 
         let mut places = Vec::new();
-        self.add_places(root, &mut places);
+        self.add_places(root.clone(), &mut places);
+        for dialog in &self.dialogs {
+            if self.is_dialog_open(*dialog) {
+                let place = Place {
+                    id: *dialog,
+                    ..root.clone()
+                };
+                self.add_places(place, &mut places);
+            }
+        }
 
         places
     }
@@ -494,7 +515,7 @@ impl Views {
         let children = &self.views[&place.id].children;
         let child_places: Vec<Place> = children
             .iter()
-            .filter(|child| !self.views[child].is_hidden)
+            .filter(|child| self.views[child].is_shown_in_parent())
             .map(|child| self.find_place(*child, &place))
             .collect();
 
@@ -553,6 +574,7 @@ impl Default for View {
         let style = nsh_core::ViewStyle::default();
 
         Self {
+            kind: nsh_core::ViewKind::View,
             frame: nsh_core::Bounds::default(),
             background: style.background_color,
             corner_radii: style.radii(),
@@ -566,6 +588,11 @@ impl Default for View {
             is_pressable: false,
             is_disabled: false,
             is_hidden: style.hidden,
+            is_away: false,
+            stack: navigation::Stack::default(),
+            page_size: None,
+            keeps_user: false,
+            header: None,
             scroll: None,
             parent: None,
             children: Vec::new(),
@@ -580,6 +607,10 @@ impl View {
             Some(scroll) => (scroll.content_height - self.frame.size.height.0).max(0.0),
             None => 0.0,
         }
+    }
+
+    fn is_shown_in_parent(&self) -> bool {
+        !self.is_hidden && !self.is_away && self.kind != nsh_core::ViewKind::Modal
     }
 
     /// How far the shadows reach out of the view at most.
@@ -653,6 +684,21 @@ fn text_block(layout: &nsh_core::TextLayout) -> anyhow::Result<&TextBlock> {
         .context("the text does not come from the text engine of nsh-platform-vita")
 }
 
+fn is_supported_kind(kind: nsh_core::ViewKind) -> bool {
+    matches!(
+        kind,
+        nsh_core::ViewKind::View
+            | nsh_core::ViewKind::Text
+            | nsh_core::ViewKind::Image
+            | nsh_core::ViewKind::Scroll
+            | nsh_core::ViewKind::Input
+            | nsh_core::ViewKind::Stack
+            | nsh_core::ViewKind::Screen
+            | nsh_core::ViewKind::HeaderItem
+            | nsh_core::ViewKind::Modal
+    )
+}
+
 /// Whether a style only has what `views/shapes.rs` can draw.
 fn is_supported(style: &nsh_core::ViewStyle) -> bool {
     let has_supported_effects = style.effects.as_ref().is_none_or(|effects| {
@@ -685,8 +731,18 @@ fn is_supported(style: &nsh_core::ViewStyle) -> bool {
 
 /// Whether an app only wants to know about events that `focus` sends. It sends them to views
 /// that can be pressed.
-fn are_supported(events: nsh_core::EventMask) -> bool {
+fn are_supported(events: nsh_core::EventMask, kind: nsh_core::ViewKind) -> bool {
     let mut other_events = events;
+    match kind {
+        nsh_core::ViewKind::Input => {
+            other_events.set(nsh_core::EventKind::ChangeText, false);
+            other_events.set(nsh_core::EventKind::SubmitEditing, false);
+        }
+        // `views/pages.rs` sends the events of these. Those about animations never come, as pages
+        // and dialogs appear at once.
+        nsh_core::ViewKind::Screen | nsh_core::ViewKind::Modal => return true,
+        _ => {}
+    }
     for event in [
         nsh_core::EventKind::Press,
         nsh_core::EventKind::PressDown,
@@ -699,7 +755,9 @@ fn are_supported(events: nsh_core::EventMask) -> bool {
 
     let is_pressable = events.contains(nsh_core::EventKind::Press);
 
-    events.is_empty() || (is_pressable && other_events.is_empty())
+    let can_get_focus = is_pressable || kind == nsh_core::ViewKind::Input;
+
+    events.is_empty() || (can_get_focus && other_events.is_empty())
 }
 
 fn are_supported_props(props: &nsh_core::ViewProps) -> bool {

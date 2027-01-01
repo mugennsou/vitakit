@@ -87,6 +87,9 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
         for change in changes.try_iter() {
             views.apply(change)?;
         }
+        if views.have_changed {
+            views.update_pages();
+        }
 
         views.receive_pictures(&gpu)?;
 
@@ -110,7 +113,7 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
         }
         let pressed_view = focus.update(&pad_events, pressing_event, &mut views);
         if let Some(view) = pressed_view {
-            typing.start(view, &mut views)?;
+            typing.start(view, &mut views);
         }
 
         if mem::take(&mut views.have_changed) {
@@ -147,6 +150,7 @@ fn engine_config(
 
     nsh_engine::EngineConfig {
         viewport: screen_size,
+        header_heights: nsh_core::NO_NATIVE_HEADER,
         environment: platform::Environment {
             window: screen_size,
             // NSH has no name for the Vita's system, and takes iOS if none is given.
