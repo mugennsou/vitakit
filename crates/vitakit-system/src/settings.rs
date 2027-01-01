@@ -29,7 +29,7 @@ pub fn read_user_name() -> anyhow::Result<String> {
 
 /// The language that the user chose for this Vita, as a tag such as `en-US` or `zh-Hans`.
 pub fn read_language() -> anyhow::Result<&'static str> {
-    let tag = match read(SCE_SYSTEM_PARAM_ID_LANG)? {
+    let tag = match read_setting(SCE_SYSTEM_PARAM_ID_LANG)? {
         SCE_SYSTEM_PARAM_LANG_JAPANESE => "ja-JP",
         SCE_SYSTEM_PARAM_LANG_ENGLISH_US => "en-US",
         SCE_SYSTEM_PARAM_LANG_FRENCH => "fr-FR",
@@ -56,8 +56,17 @@ pub fn read_language() -> anyhow::Result<&'static str> {
     Ok(tag)
 }
 
-/// `id` is one of `SCE_SYSTEM_PARAM_ID_…`.
-pub fn read(id: SceSystemParamId) -> anyhow::Result<u32> {
+/// Whether circle confirms and cross cancels. On many Vitas, it is the other way around.
+pub fn circle_confirms() -> anyhow::Result<bool> {
+    match read_setting(SCE_SYSTEM_PARAM_ID_ENTER_BUTTON)? {
+        SCE_SYSTEM_PARAM_ENTER_BUTTON_CIRCLE => Ok(true),
+        SCE_SYSTEM_PARAM_ENTER_BUTTON_CROSS => Ok(false),
+        number => anyhow::bail!("the system has an unknown confirm button: {number}"),
+    }
+}
+
+/// Reads any setting that is a number. `id` is one of `SCE_SYSTEM_PARAM_ID_…`.
+pub fn read_setting(id: SceSystemParamId) -> anyhow::Result<u32> {
     start()?;
 
     let mut setting = 0;

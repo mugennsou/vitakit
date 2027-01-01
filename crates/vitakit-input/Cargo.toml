@@ -7,8 +7,8 @@ publish = false
 
 [dependencies]
 anyhow = "1"
+vitakit-system = { path = "../vitakit-system" }
 vitasdk-sys = { version = "0.3", features = [
-    "SceAppUtil_stub",
     "SceCommonDialog_stub",
     "SceCtrl_stub",
     "SceTouch_stub",

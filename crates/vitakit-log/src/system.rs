@@ -32,23 +32,3 @@ pub fn read_program_name() -> String {
             .into_owned()
     }
 }
-
-/// The system knows the id of the running app from its `param.sfo`.
-pub fn read_title_id() -> String {
-    const RUNNING_APP: i32 = 0;
-    const TITLE_ID: i32 = 12;
-
-    let mut title_id = [0; 16];
-    unsafe {
-        sceAppMgrAppParamGetString(
-            RUNNING_APP,
-            TITLE_ID,
-            title_id.as_mut_ptr(),
-            title_id.len() as u32,
-        );
-
-        ffi::CStr::from_ptr(title_id.as_ptr())
-            .to_string_lossy()
-            .into_owned()
-    }
-}

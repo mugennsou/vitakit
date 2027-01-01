@@ -6,9 +6,10 @@ description = "Shows what a PlayStation Vita app logs, and keeps it in a file"
 publish = false
 
 [dependencies]
+anyhow = "1"
 log = { version = "0.4", features = ["std"] }
+vitakit-system = { path = "../vitakit-system" }
 vitasdk-sys = { version = "0.3", features = [
-    "SceAppMgr_stub",
     "SceKernelModulemgr_stub",
     "SceRtc_stub",
 ] }

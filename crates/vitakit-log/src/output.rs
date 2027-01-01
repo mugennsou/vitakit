@@ -1,14 +1,10 @@
 //! Where the lines of the log go: to the terminal, to a file on the memory card, and to memory.
 
-use std::{collections, fs, io, io::Write as _, path};
-
-use crate::system;
+use std::{collections, fs, io::Write as _};
 
 /// The system's output for developers. The emulator shows it in the terminal, and a real Vita
 /// shows it nowhere.
 const TERMINAL: &str = "tty0:";
-
-const LOG_DIRECTORY: &str = "ux0:data/vitakit";
 
 /// About as many as fit on the screen. The file has the whole log.
 const LATEST_LINE_COUNT: usize = 20;
@@ -46,13 +42,10 @@ impl Output {
 }
 
 /// Keeps the log of the run before, as people often start an app again after it crashed.
-fn create_log_file() -> io::Result<fs::File> {
-    let directory = path::Path::new(LOG_DIRECTORY);
-    let title_id = system::read_title_id();
-    let log_path = directory.join(format!("{title_id}.log"));
-    let previous_log_path = directory.join(format!("{title_id}.previous.log"));
-
-    fs::create_dir_all(directory)?;
+fn create_log_file() -> anyhow::Result<fs::File> {
+    let folder = vitakit_system::app_folder()?;
+    let log_path = folder.join("app.log");
+    let previous_log_path = folder.join("previous.log");
 
     if log_path.exists() {
         // The Vita does not rename a file to a name that is taken.
@@ -62,5 +55,5 @@ fn create_log_file() -> io::Result<fs::File> {
         fs::rename(&log_path, &previous_log_path)?;
     }
 
-    fs::File::create(log_path)
+    Ok(fs::File::create(log_path)?)
 }

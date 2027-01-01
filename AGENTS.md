@@ -6,6 +6,7 @@
 - `crates/vitakit-gxm`: draws with the GPU of the Vita
 - `crates/vitakit-fonts`: reads the fonts of the Vita, and finds one for each character
 - `crates/vitakit-input`: reads the buttons and the touch screen of the Vita
+- `crates/vitakit-system`: knows the folder where an app keeps its files, and the settings of the Vita
 - `crates/vitakit-log`: shows what apps log, and keeps it in a file on the Vita
 - `crates/nsh-platform-vita`: runs apps made with NSH, a UI framework, on the Vita
 - `apps/*`: Vita apps

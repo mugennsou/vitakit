@@ -5,8 +5,6 @@ use std::mem;
 
 use vitasdk_sys::*;
 
-use crate::settings;
-
 /// The longest text that the keyboard takes, in UTF-16 units. Most characters are one unit.
 const MAX_LENGTH: usize = SCE_IME_DIALOG_MAX_TEXT_LENGTH as usize;
 
@@ -167,8 +165,8 @@ impl KeyboardKind {
 fn configure_dialogs() -> anyhow::Result<()> {
     let mut config: SceCommonDialogConfigParam = unsafe { mem::zeroed() };
     config.sdkVersion = PSP2_SDK_VERSION;
-    config.language = settings::read(SCE_SYSTEM_PARAM_ID_LANG)?;
-    config.enterButtonAssign = settings::read(SCE_SYSTEM_PARAM_ID_ENTER_BUTTON)?;
+    config.language = vitakit_system::read_setting(SCE_SYSTEM_PARAM_ID_LANG)?;
+    config.enterButtonAssign = vitakit_system::read_setting(SCE_SYSTEM_PARAM_ID_ENTER_BUTTON)?;
 
     let result = unsafe { sceCommonDialogSetConfigParam(&config) };
     anyhow::ensure!(

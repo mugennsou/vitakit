@@ -17,8 +17,6 @@ use std::{
 
 use crate::output::Output;
 
-pub use crate::system::read_title_id;
-
 pub struct Log {
     /// The name of the app's program, as Rust writes it in code.
     app_crate: String,
@@ -28,7 +26,7 @@ pub struct Log {
 /// Starts the log. Calling it again only returns the same log.
 ///
 /// The terminal shows the log while the app runs in the emulator. The file is
-/// `ux0:data/vitakit/TITLE_ID.log`, and that of the run before is `TITLE_ID.previous.log`.
+/// `ux0:data/TITLE_ID/app.log`, and that of the run before is `previous.log` in the same folder.
 pub fn start() -> &'static Log {
     static LOG: OnceLock<Log> = OnceLock::new();
 

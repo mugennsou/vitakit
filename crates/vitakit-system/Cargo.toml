@@ -1,0 +1,10 @@
+[package]
+name = "vitakit-system"
+version = "0.1.0"
+edition = "2024"
+description = "Tells a PlayStation Vita app where its files are, and how the user has set up the Vita"
+publish = false
+
+[dependencies]
+anyhow = "1"
+vitasdk-sys = { version = "0.3", features = ["SceAppMgr_stub", "SceAppUtil_stub"] }

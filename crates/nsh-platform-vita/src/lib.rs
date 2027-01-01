@@ -195,8 +195,11 @@ fn engine_config(
     nsh_engine::EngineConfig {
         viewport: screen_size,
         header_heights: nsh_core::NO_NATIVE_HEADER,
-        // What the app saves with `Storage` is in the file `storage.json` there.
-        data_dir: Some(format!("ux0:data/vitakit/{}", vitakit_log::read_title_id()).into()),
+        // What the app saves with `Storage` is in the files `storage.json` and `storage.log` there.
+        // Apps get the folder from `data_dir` of NSH.
+        data_dir: vitakit_system::app_folder()
+            .inspect_err(|error| log::error!("The app cannot save anything: {error:#}"))
+            .ok(),
         environment: find_environment(screen_size),
         runtime: Some(runtime.clone()),
         network: Some(Arc::new(network)),
@@ -214,7 +217,7 @@ fn find_environment(screen_size: nsh_core::Size<nsh_core::Points>) -> platform::
         ..Default::default()
     };
 
-    let language = vitakit_input::read_language()
+    let language = vitakit_system::read_language()
         .inspect_err(|error| log::warn!("The app uses English: {error:#}"))
         .ok()
         .and_then(platform::Locale::parse);

@@ -20,3 +20,4 @@ vitakit-gxm = { path = "../vitakit-gxm" }
 vitakit-input = { path = "../vitakit-input" }
 vitakit-log = { path = "../vitakit-log" }
 vitakit-net = { path = "../vitakit-net" }
+vitakit-system = { path = "../vitakit-system" }

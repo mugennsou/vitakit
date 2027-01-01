@@ -46,7 +46,7 @@ pub fn open_vpk(vpk_path: &camino::Utf8Path, title_id: &str) -> anyhow::Result<(
     vita.run(&[Command::QuitAll])?;
     install_vpk(&mut vita, vpk_path, &title_id)?;
 
-    let log_path = VitaPath::parse(&format!("ux0:data/vitakit/{title_id}.log"))?;
+    let log_path = VitaPath::parse(&format!("ux0:data/{title_id}/app.log"))?;
     set_old_log_aside(&mut vita, &log_path, &title_id)?;
 
     vita.run(&[Command::Screen(true)])?;
@@ -113,7 +113,7 @@ fn set_old_log_aside(
     log_path: &VitaPath,
     title_id: &TitleId,
 ) -> anyhow::Result<()> {
-    let previous_log_path = VitaPath::parse(&format!("ux0:data/vitakit/{title_id}.previous.log"))?;
+    let previous_log_path = VitaPath::parse(&format!("ux0:data/{title_id}/previous.log"))?;
 
     match vita.replace(log_path, &previous_log_path) {
         // The app runs for the first time.

@@ -4,8 +4,6 @@ use std::{mem, time};
 
 use vitasdk_sys::*;
 
-use crate::settings;
-
 /// How long an arrow button has to be held until it repeats.
 const TIME_BEFORE_REPEATS: time::Duration = time::Duration::from_millis(400);
 const TIME_BETWEEN_REPEATS: time::Duration = time::Duration::from_millis(90);
@@ -176,11 +174,8 @@ fn find_push(position: u8) -> f32 {
 
 /// Asks the system which button confirms.
 fn find_confirm_button() -> anyhow::Result<PadButton> {
-    let setting = settings::read(SCE_SYSTEM_PARAM_ID_ENTER_BUTTON)?;
-
-    match setting {
-        SCE_SYSTEM_PARAM_ENTER_BUTTON_CIRCLE => Ok(PadButton::Circle),
-        SCE_SYSTEM_PARAM_ENTER_BUTTON_CROSS => Ok(PadButton::Cross),
-        _ => anyhow::bail!("the system has an unknown confirm button: {setting}"),
+    match vitakit_system::circle_confirms()? {
+        true => Ok(PadButton::Circle),
+        false => Ok(PadButton::Cross),
     }
 }

@@ -14,4 +14,4 @@ log = "0.4"
 nsh-base = { git = "https://github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita", default-features = false }
 nsh-core = { git = "https://github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita" }
 nsh-platform-vita = { path = "../../crates/nsh-platform-vita" }
-vitakit-input = { path = "../../crates/vitakit-input" }
+vitakit-system = { path = "../../crates/vitakit-system" }
