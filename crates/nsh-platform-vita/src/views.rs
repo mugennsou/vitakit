@@ -662,11 +662,13 @@ fn is_supported(style: &nsh_core::ViewStyle) -> bool {
     *style == supported_part && has_supported_effects && has_solid_borders
 }
 
-/// Whether an app only wants to know about events that `buttons` and `focus` send. `focus` sends
-/// them to views that can be pressed.
+/// Whether an app only wants to know about events that `buttons` and `focus` send.
 fn are_supported(events: nsh_core::EventMask, kind: nsh_core::ViewKind) -> bool {
     let mut other_events = events;
     other_events.set(buttons::QUESTION, false);
+    // These never come while the view cannot be pressed, such as when the app disables it.
+    other_events.set(nsh_core::EventKind::Focus, false);
+    other_events.set(nsh_core::EventKind::Blur, false);
     if other_events.is_empty() {
         return true;
     }
@@ -686,14 +688,12 @@ fn are_supported(events: nsh_core::EventMask, kind: nsh_core::ViewKind) -> bool 
         nsh_core::EventKind::LongPress,
         nsh_core::EventKind::PressDown,
         nsh_core::EventKind::PressUp,
-        nsh_core::EventKind::Focus,
-        nsh_core::EventKind::Blur,
     ] {
         other_events.set(event, false);
     }
 
+    // `focus` only sends the rest to views that can be pressed.
     let is_pressable = events.contains(nsh_core::EventKind::Press);
-
     let can_get_focus = is_pressable || kind == nsh_core::ViewKind::Input;
 
     can_get_focus && other_events.is_empty()
