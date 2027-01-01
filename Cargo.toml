@@ -3,3 +3,8 @@ resolver = "3"
 members = ["crates/*", "apps/*"]
 # Apps only compile for the Vita, so plain cargo commands leave them out.
 default-members = ["crates/cargo-vitakit"]
+
+# Encrypts connections to the internet. This is version 0.17.14 with its C code already compiled for
+# the Vita, so that nobody needs a C compiler. Cargo only reads this in the outermost project.
+[patch.crates-io]
+ring = { git = "ssh://git@github.com/mugennsou/vitakit.git", branch = "vendor/ring-for-vita" }

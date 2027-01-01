@@ -1,0 +1,17 @@
+[package]
+name = "vitakit-net"
+version = "0.1.0"
+edition = "2024"
+description = "Makes HTTPS requests on the PlayStation Vita"
+publish = false
+
+[dependencies]
+# Encrypts the connections. ureq would choose another library for that, which the Vita cannot use.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Exactly this minor version, as the parts that we replace can change with each.
+ureq = { version = "~3.6.1", default-features = false, features = [
+    "gzip",
+    "rustls-no-provider",
+    "rustls-webpki-roots",
+] }
+vitasdk-sys = { version = "0.3", features = ["SceNetCtl_stub"] }
