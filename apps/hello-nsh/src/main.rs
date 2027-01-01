@@ -46,7 +46,10 @@ fn counter(number: Signal<i32>) -> impl IntoElement {
             image(asset!("picture.jpg"))
                 .w(px(90.0))
                 .h(px(126.0))
-                .rounded(px(12.0)),
+                .rounded(px(12.0))
+                .border(px(2.0))
+                .border_color(rgb(0xcdd6f4))
+                .shadow_lg(),
         )
         .child(
             text("用手指点和拖动，或者用方向键选择、用确认键按下")

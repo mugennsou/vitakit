@@ -1,12 +1,13 @@
 //! The views of the app, as NSH last described them.
 
+mod shapes;
+
 use std::{collections, sync::Arc};
 
 use anyhow::Context as _;
 
 use crate::{
     pictures::Pictures,
-    pictures::ReadyPicture,
     text::{GlyphPictures, TextBlock},
 };
 
@@ -24,12 +25,18 @@ pub struct Views {
     pub have_changed: bool,
 }
 
-#[derive(Default)]
 struct View {
     /// The place in the parent and the size.
     frame: nsh_core::Bounds<nsh_core::Points>,
     background: nsh_core::Color,
     corner_radii: nsh_core::CornerRadii,
+    borders: nsh_core::Borders,
+    /// From front to back.
+    shadows: Vec<nsh_core::BoxShadow>,
+    /// From 0 for invisible to 1. Also counts for the children.
+    opacity: f32,
+    /// Children are cut off at the edge.
+    cuts_children: bool,
     text: Option<Text>,
     image: Option<Image>,
     /// Whether the app wants to know when the user presses the view.
@@ -78,8 +85,10 @@ pub struct Place {
     /// What a finger on this view scrolls: the view itself or the closest one around it, if it
     /// can scroll.
     pub scroll_view: Option<nsh_core::NodeId>,
-    /// The view is only shown in this area, because a view around it scrolls.
+    /// The view is only shown in this area, because a view around it scrolls or cuts it off.
     clip: vitakit_gxm::Area,
+    /// The opacity of the view together with those around it.
+    opacity: f32,
     pub x: f32,
     pub y: f32,
     pub width: f32,
@@ -165,6 +174,13 @@ impl Views {
                 let view = self.view(id)?;
                 view.background = style.background_color;
                 view.corner_radii = style.radii();
+                view.borders = style.borders;
+                view.shadows = style
+                    .effects
+                    .as_ref()
+                    .map_or(Vec::new(), |effects| effects.box_shadows.clone());
+                view.opacity = style.opacity;
+                view.cuts_children = style.overflow_hidden;
                 view.is_hidden = style.hidden;
             }
             nsh_core::MountItem::Text {
@@ -262,7 +278,8 @@ impl Views {
                 self.glyph_pictures.prepare(text_block(&text.layout)?)?;
             }
             if let Some(image) = &view.image {
-                self.pictures.prepare(&image.uri, place.width, place.height);
+                self.pictures
+                    .prepare(&image.uri, image.resize_mode, place.width, place.height);
             }
         }
 
@@ -270,21 +287,30 @@ impl Views {
         for place in &places {
             let view = &self.views[&place.id];
             shapes.push(vitakit_gxm::Shape::Clip(place.clip));
-            shapes.push(vitakit_gxm::Shape::Rectangle(find_rectangle(view, place)));
+
+            let first_of_view = shapes.len();
+            shapes.extend(shapes::find_shadows(view, place));
+            shapes.push(shapes::find_background(view, place));
 
             if let Some(image) = &view.image
-                && let Some(picture) = self.pictures.find(&image.uri, place.width, place.height)
+                && let Some(picture) =
+                    self.pictures
+                        .find(&image.uri, image.resize_mode, place.width, place.height)
             {
-                shapes.push(vitakit_gxm::Shape::Image(find_image(
-                    view, place, image, picture,
-                )));
+                shapes.push(shapes::find_image(view, place, image, picture));
             }
+
+            shapes.extend(shapes::find_borders(view, place));
 
             if let Some(text) = &view.text {
                 let block = text_block(&text.layout)?;
                 let x = place.x + text.start.x.0;
                 let y = place.y + text.start.y.0;
                 shapes.extend(self.glyph_pictures.show(block, x, y));
+            }
+
+            for shape in &mut shapes[first_of_view..] {
+                shapes::fade(shape, place.opacity);
             }
         }
 
@@ -390,6 +416,7 @@ impl Views {
             pressed_view: None,
             scroll_view: None,
             clip: vitakit_gxm::Area::SCREEN,
+            opacity: 1.0,
             x: 0.0,
             y: 0.0,
             width: vitakit_gxm::SCREEN_WIDTH as f32,
@@ -431,9 +458,15 @@ impl Views {
         };
 
         // The content of a parent that scrolls moves up, and is only shown inside of the parent.
-        let (parent_offset, clip) = match &self.views[&parent.id].scroll {
-            Some(scroll) => (scroll.offset, parent.clip.overlap(&parent.area())),
-            None => (0.0, parent.clip),
+        let parent_view = &self.views[&parent.id];
+        let parent_offset = parent_view
+            .scroll
+            .as_ref()
+            .map_or(0.0, |scroll| scroll.offset);
+        let clip = match parent_view.scroll.is_some() || parent_view.cuts_children {
+            // Round corners of the parent do not cut anything off.
+            true => parent.clip.overlap(&parent.area()),
+            false => parent.clip,
         };
 
         Place {
@@ -441,10 +474,36 @@ impl Views {
             pressed_view,
             scroll_view,
             clip,
+            opacity: parent.opacity * view.opacity,
             x: parent.x + view.frame.origin.x.0,
             y: parent.y + view.frame.origin.y.0 - parent_offset,
             width: view.frame.size.width.0,
             height: view.frame.size.height.0,
+        }
+    }
+}
+
+impl Default for View {
+    /// A view that NSH has just created.
+    fn default() -> Self {
+        let style = nsh_core::ViewStyle::default();
+
+        Self {
+            frame: nsh_core::Bounds::default(),
+            background: style.background_color,
+            corner_radii: style.radii(),
+            borders: style.borders,
+            shadows: Vec::new(),
+            opacity: style.opacity,
+            cuts_children: style.overflow_hidden,
+            text: None,
+            image: None,
+            is_pressable: false,
+            is_disabled: false,
+            is_hidden: style.hidden,
+            scroll: None,
+            parent: None,
+            children: Vec::new(),
         }
     }
 }
@@ -500,58 +559,6 @@ impl Place {
     }
 }
 
-/// The background of a view.
-fn find_rectangle(view: &View, place: &Place) -> vitakit_gxm::Rectangle {
-    vitakit_gxm::Rectangle {
-        x: place.x,
-        y: place.y,
-        width: place.width,
-        height: place.height,
-        color: view.background.0.to_be_bytes(),
-        corner_radii: view.find_corner_radii(),
-    }
-}
-
-/// The picture of a view. It can be smaller than the view, or be cut off at its edges.
-fn find_image<'a>(
-    view: &View,
-    place: &Place,
-    image: &Image,
-    picture: &'a ReadyPicture,
-) -> vitakit_gxm::Image<'a> {
-    let fitted = image
-        .resize_mode
-        .fit(picture.natural_size, view.frame.size, image.position);
-    let whole = vitakit_gxm::Area {
-        // Pictures are only sharp at whole pixels.
-        x: (place.x + fitted.origin.x.0).round(),
-        y: (place.y + fitted.origin.y.0).round(),
-        width: fitted.size.width.0,
-        height: fitted.size.height.0,
-    };
-    let shown = whole.overlap(&place.area());
-
-    // How many pixels of the texture there are for each pixel of the screen.
-    let scale_x = picture.texture.width as f32 / whole.width;
-    let scale_y = picture.texture.height as f32 / whole.height;
-
-    vitakit_gxm::Image {
-        x: shown.x,
-        y: shown.y,
-        width: shown.width,
-        height: shown.height,
-        texture: &picture.texture,
-        part: vitakit_gxm::TexturePart {
-            x: ((shown.x - whole.x) * scale_x) as u32,
-            y: ((shown.y - whole.y) * scale_y) as u32,
-            width: (shown.width * scale_x) as u32,
-            height: (shown.height * scale_y) as u32,
-        },
-        color: [255; 4],
-        corner_radii: view.find_corner_radii(),
-    }
-}
-
 /// What our text engine put into a layout.
 fn text_block(layout: &nsh_core::TextLayout) -> anyhow::Result<&TextBlock> {
     layout
@@ -559,17 +566,34 @@ fn text_block(layout: &nsh_core::TextLayout) -> anyhow::Result<&TextBlock> {
         .context("the text does not come from the text engine of nsh-platform-vita")
 }
 
-/// Whether a style has nothing but a background and round corners, or hides the view.
+/// Whether a style only has what `views/shapes.rs` can draw.
 fn is_supported(style: &nsh_core::ViewStyle) -> bool {
+    let has_supported_effects = style.effects.as_ref().is_none_or(|effects| {
+        let supported_part = nsh_core::Effects {
+            box_shadows: effects.box_shadows.clone(),
+            ..nsh_core::Effects::default()
+        };
+        let has_inner_shadow = effects.box_shadows.iter().any(|shadow| shadow.inset);
+
+        **effects == supported_part && !has_inner_shadow
+    });
     let supported_part = nsh_core::ViewStyle {
         background_color: style.background_color,
         border_radius: style.border_radius,
         corner_radius: style.corner_radius,
+        borders: style.borders,
+        opacity: style.opacity,
+        overflow_hidden: style.overflow_hidden,
+        effects: style.effects.clone(),
         hidden: style.hidden,
+        // The Vita has no mouse.
+        cursor: style.cursor,
         ..nsh_core::ViewStyle::default()
     };
 
-    *style == supported_part
+    let has_solid_borders = style.borders.style == nsh_core::BorderStyle::Solid;
+
+    *style == supported_part && has_supported_effects && has_solid_borders
 }
 
 /// Whether an app only wants to know about events that `focus` sends. It sends them to views

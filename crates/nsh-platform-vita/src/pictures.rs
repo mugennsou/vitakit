@@ -3,9 +3,10 @@
 //! Another thread reads and decodes them, because that takes longer than the time between two
 //! screens. A view stays empty until its picture is there.
 
-use std::{collections, fs, sync::Arc, sync::mpsc, thread};
+use std::{collections, fs, io, sync::Arc, sync::mpsc, thread};
 
 use anyhow::Context as _;
+use image::ImageDecoder as _;
 
 /// Where the system shows the files of the app, and where `cargo vitakit` puts its assets there.
 const ASSETS_DIRECTORY: &str = "app0:/assets";
@@ -14,8 +15,8 @@ const ASSETS_DIRECTORY: &str = "app0:/assets";
 /// are removed. The GPU has 128 MB, also for other things.
 const MAX_MEMORY_SIZE: usize = 48 * 1024 * 1024;
 
-/// The GPU can still be drawing this many earlier screens, whose pictures have to stay.
-const SCREENS_IN_WORK: u64 = 2;
+/// The GPU cannot draw pictures with longer sides, in pixels.
+const MAX_SIDE: u32 = 4096;
 
 pub struct Pictures {
     /// To the thread that loads.
@@ -27,7 +28,7 @@ pub struct Pictures {
     screen_number: u64,
 }
 
-/// A picture, and the size of the view that shows it.
+/// A picture, and the size that it has to fill.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Request {
     uri: Arc<str>,
@@ -87,8 +88,14 @@ impl Pictures {
     }
 
     /// Starts to load a picture for a view of this size, if that has not happened yet.
-    pub fn prepare(&mut self, uri: &Arc<str>, width: f32, height: f32) {
-        let request = Request::new(uri, width, height);
+    pub fn prepare(
+        &mut self,
+        uri: &Arc<str>,
+        resize_mode: nsh_core::ResizeMode,
+        width: f32,
+        height: f32,
+    ) {
+        let request = Request::new(uri, resize_mode, width, height);
         let screen_number = self.screen_number;
 
         let picture = self.pictures.entry(request).or_insert_with_key(|request| {
@@ -103,14 +110,23 @@ impl Pictures {
         picture.last_screen = screen_number;
     }
 
-    /// The picture for a view of this size, if it is there already.
-    pub fn find(&self, uri: &Arc<str>, width: f32, height: f32) -> Option<&ReadyPicture> {
-        let picture = self.pictures.get(&Request::new(uri, width, height))?;
+    /// The picture for a view of this size. While it loads, this is the same picture for another
+    /// size if there is one, so that a view that grows does not become empty.
+    pub fn find(
+        &self,
+        uri: &Arc<str>,
+        resize_mode: nsh_core::ResizeMode,
+        width: f32,
+        height: f32,
+    ) -> Option<&ReadyPicture> {
+        let request = Request::new(uri, resize_mode, width, height);
+        let exact_picture = self.pictures.get(&request).and_then(Picture::ready);
 
-        match &picture.state {
-            PictureState::Ready(ready) => Some(ready),
-            PictureState::Loading | PictureState::Failed => None,
-        }
+        exact_picture.or_else(|| {
+            let mut same_pictures = self.pictures.iter().filter(|(other, _)| other.uri == *uri);
+
+            same_pictures.find_map(|(_, picture)| picture.ready())
+        })
     }
 
     /// Hands pictures that were loaded to the GPU. Returns whether there were any.
@@ -146,8 +162,7 @@ impl Pictures {
 
         while memory_size > MAX_MEMORY_SIZE {
             let unused_pictures = self.pictures.iter().filter(|(_, picture)| {
-                picture.memory_size() > 0
-                    && picture.last_screen + SCREENS_IN_WORK < self.screen_number
+                picture.ready().is_some() && picture.last_screen < self.screen_number
             });
             let oldest = unused_pictures.min_by_key(|(_, picture)| picture.last_screen);
             let Some(request) = oldest.map(|(request, _)| request.clone()) else {
@@ -167,22 +182,32 @@ impl Pictures {
 }
 
 impl Request {
-    fn new(uri: &Arc<str>, width: f32, height: f32) -> Self {
+    fn new(uri: &Arc<str>, resize_mode: nsh_core::ResizeMode, width: f32, height: f32) -> Self {
+        let (width, height) = match resize_mode {
+            // Is shown in its own size, however small the view is.
+            nsh_core::ResizeMode::Center => (MAX_SIDE, MAX_SIDE),
+            _ => (width.ceil() as u32, height.ceil() as u32),
+        };
+
         Self {
             uri: uri.clone(),
-            width: width.ceil() as u32,
-            height: height.ceil() as u32,
+            width,
+            height,
         }
     }
 }
 
 impl Picture {
+    fn ready(&self) -> Option<&ReadyPicture> {
+        match &self.state {
+            PictureState::Ready(ready) => Some(ready),
+            PictureState::Loading | PictureState::Failed => None,
+        }
+    }
+
     /// In bytes.
     fn memory_size(&self) -> usize {
-        match &self.state {
-            PictureState::Ready(ready) => ready.texture.memory_size(),
-            PictureState::Loading | PictureState::Failed => 0,
-        }
+        self.ready().map_or(0, |ready| ready.texture.memory_size())
     }
 }
 
@@ -205,7 +230,7 @@ fn load_pictures(requests: &mpsc::Receiver<Request>, results: &mpsc::Sender<Load
 fn load_picture(request: &Request) -> anyhow::Result<LoadedPicture> {
     let path = find_path(&request.uri)?;
     let bytes = fs::read(&path).with_context(|| format!("{path} cannot be read"))?;
-    let picture = image::load_from_memory(&bytes)?;
+    let picture = decode(bytes)?;
 
     Ok(LoadedPicture {
         natural_size: nsh_core::Size::new(
@@ -231,12 +256,29 @@ fn find_path(uri: &str) -> anyhow::Result<String> {
     Ok(format!("{ASSETS_DIRECTORY}/{name}"))
 }
 
+fn decode(bytes: Vec<u8>) -> anyhow::Result<image::DynamicImage> {
+    let reader = image::ImageReader::new(io::Cursor::new(bytes)).with_guessed_format()?;
+    let mut decoder = reader.into_decoder()?;
+
+    // Cameras often store a photo lying on its side, with a note how to turn it.
+    let orientation = decoder.orientation()?;
+    let mut picture = image::DynamicImage::from_decoder(decoder)?;
+    picture.apply_orientation(orientation);
+
+    Ok(picture)
+}
+
 /// Makes a picture as small as it can be to still fill the view. This saves memory, and the GPU
 /// does not draw it well if it is much larger.
 fn shrink(picture: image::DynamicImage, request: &Request) -> image::DynamicImage {
     let scale_x = request.width as f32 / picture.width() as f32;
     let scale_y = request.height as f32 / picture.height() as f32;
-    let scale = scale_x.max(scale_y);
+
+    // A very long picture may not fill the view then, and is stretched a little.
+    let longest_side = picture.width().max(picture.height());
+    let scale = scale_x
+        .max(scale_y)
+        .min(MAX_SIDE as f32 / longest_side as f32);
     if scale >= 1.0 {
         return picture;
     }
