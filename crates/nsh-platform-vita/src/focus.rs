@@ -54,6 +54,13 @@ struct WaitingFinger {
     screens_left: u32,
 }
 
+/// How far it is to a view. Any view that is straight ahead counts as closer than one that is not.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+struct Distance {
+    is_to_the_side: bool,
+    length: f32,
+}
+
 /// While one of them holds a view down, the other does nothing.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PressedWith {
@@ -356,7 +363,7 @@ fn find_closest<'a>(
     direction_y: f32,
 ) -> Option<&'a Place> {
     let mut closest = None;
-    let mut closest_distance = f32::INFINITY;
+    let mut closest_distance = None;
     for place in places {
         // What is hidden in another view that scrolls may seem close, but the user cannot see it.
         let can_scroll_there = place.scroll_view.is_some() && place.scroll_view == from.scroll_view;
@@ -365,10 +372,10 @@ fn find_closest<'a>(
         }
 
         if let Some(distance) = find_distance(from, place, direction_x, direction_y)
-            && distance < closest_distance
+            && closest_distance.is_none_or(|closest| distance < closest)
         {
             closest = Some(place);
-            closest_distance = distance;
+            closest_distance = Some(distance);
         }
     }
 
@@ -389,7 +396,7 @@ fn scroll_middle(distance: f32, views: &Views, scrolling: &mut Scrolling) {
 /// How far it is from one view to another in a direction, which is 1 or -1 along one axis and 0
 /// along the other. None if the other view is not in that direction, or so far away that the user
 /// would miss what is in between.
-fn find_distance(from: &Place, to: &Place, direction_x: f32, direction_y: f32) -> Option<f32> {
+fn find_distance(from: &Place, to: &Place, direction_x: f32, direction_y: f32) -> Option<Distance> {
     let x = to.center_x() - from.center_x();
     let y = to.center_y() - from.center_y();
 
@@ -416,5 +423,8 @@ fn find_distance(from: &Place, to: &Place, direction_x: f32, direction_y: f32) -
     // Of two views that are equally far, the one whose center is closer wins.
     let center_offset = (x * direction_y).abs() + (y * direction_x).abs();
 
-    Some(ahead + sideways * SIDEWAYS_FACTOR + center_offset * CENTER_FACTOR)
+    Some(Distance {
+        is_to_the_side: sideways > 0.0,
+        length: ahead + sideways * SIDEWAYS_FACTOR + center_offset * CENTER_FACTOR,
+    })
 }
