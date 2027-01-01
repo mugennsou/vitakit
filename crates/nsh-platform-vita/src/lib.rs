@@ -3,6 +3,7 @@
 //! NSH turns the app into views, and tells the platform how they change. The platform keeps
 //! the views and draws them. What it cannot draw yet ends the app with an error.
 
+mod app_pictures;
 mod buttons;
 mod changes;
 mod focus;
@@ -26,6 +27,7 @@ use nsh_core::{element, platform};
 use vitakit_fonts::Fonts;
 use vitakit_input::{Pad, PadEvent, TouchEvent, TouchScreen};
 
+pub use app_pictures::provide_pictures;
 pub use buttons::{ActiveButton, ButtonListener, active_buttons, press_button};
 pub use take_focus::TakeFocus;
 pub use vitakit_input::PadButton;

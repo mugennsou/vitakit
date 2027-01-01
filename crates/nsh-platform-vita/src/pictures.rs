@@ -1,4 +1,5 @@
-//! Loads the pictures that the app shows, from the files in its `assets` directory or from the web.
+//! Loads the pictures that the app shows: from the files in its `assets` directory, from the web, or
+//! with code of the app.
 //!
 //! Other threads read and decode them, because that takes longer than the time between two
 //! screens. A view whose picture is not there yet stays empty.
@@ -9,7 +10,7 @@ use anyhow::Context as _;
 use image::ImageDecoder as _;
 use vitakit_net::ureq;
 
-use crate::network;
+use crate::{app_pictures, network};
 
 /// Where the system shows the files of the app, and where `cargo vitakit` puts its assets there.
 const ASSETS_DIRECTORY: &str = "app0:/assets";
@@ -25,7 +26,7 @@ const MAX_DOWNLOAD_SIZE: u64 = 16 * 1024 * 1024;
 const MAX_SIDE: u32 = 4096;
 
 pub struct Pictures {
-    /// To the thread that loads files of the app.
+    /// To the thread that loads files of the app, and runs its code for pictures.
     file_requests: mpsc::Sender<Request>,
     /// To the thread that loads from the web. A slow server does not hold up the files.
     web_requests: mpsc::Sender<Request>,
@@ -46,7 +47,8 @@ struct Request {
 
 struct LoadResult {
     request: Request,
-    picture: anyhow::Result<LoadedPicture>,
+    /// None if the app says that there is no such picture.
+    picture: anyhow::Result<Option<LoadedPicture>>,
 }
 
 struct LoadedPicture {
@@ -63,7 +65,8 @@ struct Picture {
 
 enum PictureState {
     Loading,
-    Failed,
+    /// There is no such picture, or it cannot be shown.
+    Missing,
     Ready(ReadyPicture),
 }
 
@@ -145,14 +148,11 @@ impl Pictures {
                 continue;
             };
 
-            picture.state = match result.picture.and_then(create_texture) {
-                Ok(ready) => PictureState::Ready(ready),
-                Err(error) => {
-                    log::error!("{} cannot be shown: {error:#}", result.request.uri);
+            picture.state = create_state(result.picture).unwrap_or_else(|error| {
+                log::error!("{} cannot be shown: {error:#}", result.request.uri);
 
-                    PictureState::Failed
-                }
-            };
+                PictureState::Missing
+            });
             has_new = true;
         }
 
@@ -209,7 +209,7 @@ impl Picture {
     fn ready(&self) -> Option<&ReadyPicture> {
         match &self.state {
             PictureState::Ready(ready) => Some(ready),
-            PictureState::Loading | PictureState::Failed => None,
+            PictureState::Loading | PictureState::Missing => None,
         }
     }
 
@@ -255,20 +255,28 @@ fn load_pictures(
     }
 }
 
-fn load_picture(agent: &ureq::Agent, request: &Request) -> anyhow::Result<LoadedPicture> {
-    let bytes = match is_on_web(&request.uri) {
-        true => download(agent, &request.uri)?,
-        false => read_asset(&request.uri)?,
+fn load_picture(agent: &ureq::Agent, request: &Request) -> anyhow::Result<Option<LoadedPicture>> {
+    let uri = &*request.uri;
+    let file = if is_on_web(uri) {
+        Some(download(agent, uri)?)
+    } else if let Some(asset) = uri.strip_prefix("asset:") {
+        Some(read_asset(asset)?)
+    } else {
+        app_pictures::read(uri)?
     };
-    let picture = decode(bytes)?;
+    let Some(file) = file else {
+        return Ok(None);
+    };
 
-    Ok(LoadedPicture {
+    let picture = decode(file)?;
+
+    Ok(Some(LoadedPicture {
         natural_size: nsh_core::Size::new(
             nsh_core::Points(picture.width() as f32),
             nsh_core::Points(picture.height() as f32),
         ),
         pixels: shrink(picture, request).into_rgba8(),
-    })
+    }))
 }
 
 fn is_on_web(uri: &str) -> bool {
@@ -282,27 +290,22 @@ fn download(agent: &ureq::Agent, url: &str) -> anyhow::Result<Vec<u8>> {
     Ok(body.read_to_vec()?)
 }
 
-fn read_asset(uri: &str) -> anyhow::Result<Vec<u8>> {
-    let path = find_path(uri)?;
+fn read_asset(asset: &str) -> anyhow::Result<Vec<u8>> {
+    let path = find_path(asset);
 
     fs::read(&path).with_context(|| format!("{path} cannot be read"))
 }
 
 /// An app names `assets/a.png` as `asset:/a.png`, and `asset!("a.png")` turns into
 /// `asset:/@name-of-the-app/a.png`.
-fn find_path(uri: &str) -> anyhow::Result<String> {
-    let name = uri
-        .strip_prefix("asset:")
-        .context(
-            "nsh-platform-vita only supports pictures from the assets of the app and from the web",
-        )?
-        .trim_start_matches('/');
+fn find_path(asset: &str) -> String {
+    let name = asset.trim_start_matches('/');
     let name = match name.strip_prefix('@') {
         Some(rest) => rest.split_once('/').map_or(rest, |(_, name)| name),
         None => name,
     };
 
-    Ok(format!("{ASSETS_DIRECTORY}/{name}"))
+    format!("{ASSETS_DIRECTORY}/{name}")
 }
 
 fn decode(bytes: Vec<u8>) -> anyhow::Result<image::DynamicImage> {
@@ -336,6 +339,15 @@ fn shrink(picture: image::DynamicImage, request: &Request) -> image::DynamicImag
     let height = (picture.height() as f32 * scale).round().max(1.0);
 
     picture.thumbnail_exact(width as u32, height as u32)
+}
+
+fn create_state(picture: anyhow::Result<Option<LoadedPicture>>) -> anyhow::Result<PictureState> {
+    let state = match picture? {
+        Some(picture) => PictureState::Ready(create_texture(picture)?),
+        None => PictureState::Missing,
+    };
+
+    Ok(state)
 }
 
 fn create_texture(picture: LoadedPicture) -> anyhow::Result<ReadyPicture> {
