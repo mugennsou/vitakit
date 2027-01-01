@@ -2,7 +2,8 @@
 //!
 //! It is a compressed ELF file with the memory of the app, and with notes about its threads and
 //! modules. Sony does not document them. The positions of the fields are those that
-//! https://github.com/xyzz/vita-parse-core has found out.
+//! https://github.com/xyzz/vita-parse-core has found out, and the stack and the fault
+//! those in the file of an app that crashed on purpose.
 
 use std::{fs, io, io::Read as _, path};
 
@@ -43,8 +44,11 @@ pub struct Thread {
     size: u32,
     id: u32,
     name: [u8; 32],
+    /// The lowest address of the stack, which grows towards it.
+    #[br(pad_before = 0x10)]
+    pub stack_start: u32,
     /// 0 for the threads that did not crash.
-    #[br(pad_before = 0x4c)]
+    #[br(pad_before = 0x38)]
     pub stop_reason: u32,
     /// The address of the instruction that could not run.
     #[br(pad_before = 0x24, pad_after = i64::from(size) - 0xa0)]
@@ -72,8 +76,11 @@ pub struct Registers {
     pub stack_pointer: u32,
     /// Where the function that called the current one goes on.
     pub return_address: u32,
-    #[br(pad_after = i64::from(size) - 0x48)]
-    _next_instruction: u32,
+    /// What was wrong with the memory that the thread used last. One bit is set if it was written.
+    #[br(pad_before = i64::from(size) - 0x4c)]
+    fault_status: u32,
+    /// The address of that memory.
+    pub fault_address: u32,
 }
 
 #[binrw::binread]
@@ -205,6 +212,12 @@ impl CrashFile {
             .find(|memory| contains(memory.address, memory.bytes.len() as u32, address))
             .map(|memory| &memory.bytes[(address - memory.address) as usize..])
             .unwrap_or_default()
+    }
+}
+
+impl Registers {
+    pub fn was_writing(&self) -> bool {
+        self.fault_status & 0x800 != 0
     }
 }
 
