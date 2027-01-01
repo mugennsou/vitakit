@@ -1,12 +1,15 @@
-//! Loads the pictures that the app shows, from the files in its `assets` directory.
+//! Loads the pictures that the app shows, from the files in its `assets` directory or from the web.
 //!
-//! Another thread reads and decodes them, because that takes longer than the time between two
+//! Other threads read and decode them, because that takes longer than the time between two
 //! screens. A view whose picture is not there yet stays empty.
 
 use std::{collections, fs, io, sync::Arc, sync::mpsc, thread};
 
 use anyhow::Context as _;
 use image::ImageDecoder as _;
+use vitakit_net::ureq;
+
+use crate::network;
 
 /// Where the system shows the files of the app, and where `cargo vitakit` puts its assets there.
 const ASSETS_DIRECTORY: &str = "app0:/assets";
@@ -15,13 +18,18 @@ const ASSETS_DIRECTORY: &str = "app0:/assets";
 /// are removed. The GPU has 128 MB, also for other things.
 const MAX_MEMORY_SIZE: usize = 48 * 1024 * 1024;
 
+/// How large the file of a picture from the web can be, in bytes.
+const MAX_DOWNLOAD_SIZE: u64 = 16 * 1024 * 1024;
+
 /// The GPU cannot draw pictures with longer sides, in pixels.
 const MAX_SIDE: u32 = 4096;
 
 pub struct Pictures {
-    /// To the thread that loads.
-    requests: mpsc::Sender<Request>,
-    /// From the thread that loads.
+    /// To the thread that loads files of the app.
+    file_requests: mpsc::Sender<Request>,
+    /// To the thread that loads from the web. A slow server does not hold up the files.
+    web_requests: mpsc::Sender<Request>,
+    /// From both threads.
     results: mpsc::Receiver<LoadResult>,
     pictures: collections::HashMap<Request, Picture>,
     /// Counts the screens that were drawn.
@@ -65,17 +73,12 @@ pub struct ReadyPicture {
 }
 
 impl Pictures {
-    pub fn new() -> anyhow::Result<Self> {
-        let (request_sender, requests) = mpsc::channel();
+    pub fn new(agent: &ureq::Agent) -> anyhow::Result<Self> {
         let (result_sender, results) = mpsc::channel();
-        thread::Builder::new()
-            .name("pictures".into())
-            .stack_size(1024 * 1024)
-            .spawn(move || load_pictures(&requests, &result_sender))
-            .context("the thread that loads pictures did not start")?;
 
         Ok(Self {
-            requests: request_sender,
+            file_requests: start_thread(agent, &result_sender)?,
+            web_requests: start_thread(agent, &result_sender)?,
             results,
             pictures: collections::HashMap::new(),
             screen_number: 0,
@@ -99,8 +102,12 @@ impl Pictures {
         let screen_number = self.screen_number;
 
         let picture = self.pictures.entry(request).or_insert_with_key(|request| {
+            let requests = match is_on_web(&request.uri) {
+                true => &self.web_requests,
+                false => &self.file_requests,
+            };
             // Fails only if the thread has ended, and then the picture never comes.
-            let _ = self.requests.send(request.clone());
+            let _ = requests.send(request.clone());
 
             Picture {
                 state: PictureState::Loading,
@@ -212,15 +219,35 @@ impl Picture {
     }
 }
 
+fn start_thread(
+    agent: &ureq::Agent,
+    results: &mpsc::Sender<LoadResult>,
+) -> anyhow::Result<mpsc::Sender<Request>> {
+    let (sender, requests) = mpsc::channel();
+    let agent = agent.clone();
+    let results = results.clone();
+    thread::Builder::new()
+        .name("pictures".into())
+        .stack_size(1024 * 1024)
+        .spawn(move || load_pictures(&agent, &requests, &results))
+        .context("a thread that loads pictures did not start")?;
+
+    Ok(sender)
+}
+
 /// Runs in its own thread, until the app ends.
-fn load_pictures(requests: &mpsc::Receiver<Request>, results: &mpsc::Sender<LoadResult>) {
+fn load_pictures(
+    agent: &ureq::Agent,
+    requests: &mpsc::Receiver<Request>,
+    results: &mpsc::Sender<LoadResult>,
+) {
     let mut waiting = Vec::new();
     while let Ok(request) = requests.recv() {
         waiting.push(request);
 
         // The newest first: while the user scrolls, the older ones may be gone already.
         while let Some(request) = waiting.pop() {
-            let picture = load_picture(&request);
+            let picture = load_picture(agent, &request);
             let _ = results.send(LoadResult { request, picture });
 
             waiting.extend(requests.try_iter());
@@ -228,9 +255,11 @@ fn load_pictures(requests: &mpsc::Receiver<Request>, results: &mpsc::Sender<Load
     }
 }
 
-fn load_picture(request: &Request) -> anyhow::Result<LoadedPicture> {
-    let path = find_path(&request.uri)?;
-    let bytes = fs::read(&path).with_context(|| format!("{path} cannot be read"))?;
+fn load_picture(agent: &ureq::Agent, request: &Request) -> anyhow::Result<LoadedPicture> {
+    let bytes = match is_on_web(&request.uri) {
+        true => download(agent, &request.uri)?,
+        false => read_asset(&request.uri)?,
+    };
     let picture = decode(bytes)?;
 
     Ok(LoadedPicture {
@@ -242,12 +271,31 @@ fn load_picture(request: &Request) -> anyhow::Result<LoadedPicture> {
     })
 }
 
+fn is_on_web(uri: &str) -> bool {
+    uri.starts_with("https:") || uri.starts_with("http:")
+}
+
+fn download(agent: &ureq::Agent, url: &str) -> anyhow::Result<Vec<u8>> {
+    let mut response = agent.get(network::encode_url(url)?).call()?;
+    let body = response.body_mut().with_config().limit(MAX_DOWNLOAD_SIZE);
+
+    Ok(body.read_to_vec()?)
+}
+
+fn read_asset(uri: &str) -> anyhow::Result<Vec<u8>> {
+    let path = find_path(uri)?;
+
+    fs::read(&path).with_context(|| format!("{path} cannot be read"))
+}
+
 /// An app names `assets/a.png` as `asset:/a.png`, and `asset!("a.png")` turns into
 /// `asset:/@name-of-the-app/a.png`.
 fn find_path(uri: &str) -> anyhow::Result<String> {
     let name = uri
         .strip_prefix("asset:")
-        .context("nsh-platform-vita only supports pictures from the assets of the app yet")?
+        .context(
+            "nsh-platform-vita only supports pictures from the assets of the app and from the web",
+        )?
         .trim_start_matches('/');
     let name = match name.strip_prefix('@') {
         Some(rest) => rest.split_once('/').map_or(rest, |(_, name)| name),

@@ -180,7 +180,7 @@ fn run(
 
 /// An app can write an address as people do, such as with Chinese characters. Servers only
 /// understand them as codes.
-fn encode_url(url: &str) -> anyhow::Result<String> {
+pub fn encode_url(url: &str) -> anyhow::Result<String> {
     let url = url::Url::parse(url).with_context(|| format!("{url} is not an address"))?;
 
     Ok(url.into())

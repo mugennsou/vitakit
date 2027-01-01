@@ -66,7 +66,8 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
     // NSH needs this for async code of the app, such as timers. Without it, NSH makes one that can
     // also wait for the network, which ends the app because the Vita lacks what that needs.
     let runtime = tokio::runtime::Builder::new_current_thread().build()?;
-    let network = Network::new(&vitakit_net::create_agent())?;
+    let agent = vitakit_net::create_agent();
+    let network = Network::new(&agent)?;
     let config = engine_config(root, runtime.handle(), network);
     let mut engine = nsh_engine::LocalEngine::start(config, text_engine, change_sender)
         .context("NSH could not start the app")?;
@@ -74,7 +75,7 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
     let mut views = Views::new(
         GlyphPictures::new(fonts.clone()),
         VitaTextEngine::new(fonts),
-        Pictures::new()?,
+        Pictures::new(&agent)?,
         engine.control(),
     );
     let mut pad = Pad::new()?;

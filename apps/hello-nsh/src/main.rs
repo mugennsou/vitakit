@@ -84,6 +84,13 @@ fn details(row: i32, number: Signal<i32>) -> impl IntoElement {
             .text_size(px(24.0))
             .text_color(rgb(TEXT_COLOR)),
         )
+        .child(
+            // This website has a photo for most numbers.
+            image(format!("https://picsum.photos/id/{row}/400/200"))
+                .w(px(300.0))
+                .h(px(150.0))
+                .rounded(px(12.0)),
+        )
         .child(button(
             move || format!("把数字改成 {row}"),
             move || is_asking.set(true),
