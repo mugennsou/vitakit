@@ -18,9 +18,9 @@ pub struct PlacedGlyph {
 
 impl TextBlock {
     /// Takes the places from a text that is broken into lines.
-    pub fn new(text: &cosmic_text::Buffer, color: [u8; 4]) -> Self {
+    pub fn new(text: &cosmic_text::Buffer, max_lines: usize, color: [u8; 4]) -> Self {
         let mut glyphs = Vec::new();
-        for line in text.layout_runs() {
+        for line in text.layout_runs().take(max_lines) {
             // Glyphs are only sharp if the baseline is at a whole pixel.
             let baseline = line.line_y.round();
             for glyph in line.glyphs {

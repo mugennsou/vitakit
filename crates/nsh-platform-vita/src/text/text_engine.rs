@@ -22,6 +22,9 @@ pub struct VitaTextEngine {
 /// A text whose glyphs are known. Its lines depend on the width, which changes.
 pub struct PreparedText {
     text: RefCell<cosmic_text::Buffer>,
+    /// The ellipsis already limits the lines of each paragraph. This also counts for texts with
+    /// several paragraphs.
+    max_lines: usize,
     /// Red, green, blue and alpha.
     color: [u8; 4],
 }
@@ -66,6 +69,10 @@ impl TextEngine for VitaTextEngine {
 
         PreparedText {
             text: RefCell::new(buffer),
+            max_lines: match text.max_lines {
+                0 => usize::MAX,
+                max_lines => max_lines as usize,
+            },
             color: style.color.0.to_be_bytes(),
         }
     }
@@ -96,7 +103,7 @@ impl TextEngine for VitaTextEngine {
 
         let mut width: f32 = 0.0;
         let mut height: f32 = 0.0;
-        for line in text.layout_runs() {
+        for line in text.layout_runs().take(prepared.max_lines) {
             width = width.max(line.line_w);
             height += line.line_height;
         }
@@ -131,7 +138,11 @@ impl TextEngine for VitaTextEngine {
         let mut text = prepared.text.borrow_mut();
         self.break_into_lines(&mut text, Some(size.width));
 
-        nsh_core::TextLayout(Arc::new(TextBlock::new(&text, prepared.color)))
+        nsh_core::TextLayout(Arc::new(TextBlock::new(
+            &text,
+            prepared.max_lines,
+            prepared.color,
+        )))
     }
 }
 
