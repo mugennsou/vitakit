@@ -24,6 +24,7 @@ fn HelloNsh() -> impl IntoElement {
         .child(
             nsh_base::nav_page()
                 .on_button(PadButton::Triangle, "归零", move || number.set(0))
+                .on_button_long_press(PadButton::Triangle, "改成 100", move || number.set(100))
                 .child(home(number, opened_row)),
         )
         .child(element::dynamic(move || {
@@ -52,20 +53,21 @@ fn button_hints() -> impl IntoElement {
         .gap(px(32.0))
         .flex_row()
         .bg(rgb(0x181825))
-        .child(button_hint(confirm_button, "确定".into()))
-        .child(button_hint(cancel_button, "返回".into()))
+        .child(button_hint(confirm_button, "确定".into(), false))
+        .child(button_hint(cancel_button, "返回".into(), false))
         .child(element::dynamic(move || {
             let hints: Vec<View> = buttons
                 .get()
                 .into_iter()
-                .map(|active_button| button_hint(active_button.button, active_button.label))
+                .map(|hint| button_hint(hint.button, hint.label, hint.is_long_press))
                 .collect();
 
             hints
         }))
 }
 
-fn button_hint(button: PadButton, label: element::SharedString) -> View {
+/// A finger can only do what a short press of the button does.
+fn button_hint(button: PadButton, label: element::SharedString, is_long_press: bool) -> View {
     let name = match button {
         PadButton::Circle => "○".into(),
         PadButton::Cross => "×".into(),
@@ -76,16 +78,23 @@ fn button_hint(button: PadButton, label: element::SharedString) -> View {
         button => format!("{button:?}"),
     };
 
-    view()
-        .justify_center()
-        .active(|style| style.opacity(0.5))
-        .focusable(false)
-        .on_press(move || nsh_platform_vita::press_button(button))
-        .child(
-            text(format!("{name} {label}"))
-                .text_size(px(22.0))
-                .text_color(rgb(TEXT_COLOR)),
-        )
+    let (hint, prefix) = match is_long_press {
+        true => (view(), "长按 "),
+        false => {
+            let hint = view()
+                .active(|style| style.opacity(0.5))
+                .focusable(false)
+                .on_press(move || nsh_platform_vita::press_button(button));
+
+            (hint, "")
+        }
+    };
+
+    hint.justify_center().child(
+        text(format!("{prefix}{name} {label}"))
+            .text_size(px(22.0))
+            .text_color(rgb(TEXT_COLOR)),
+    )
 }
 
 fn home(number: Signal<i32>, opened_row: Signal<Option<i32>>) -> impl IntoElement {
@@ -232,10 +241,13 @@ fn counter(number: Signal<i32>) -> impl IntoElement {
             || "减一".into(),
             move || number.set(number.get() - 1),
         ))
-        .child(button(
-            || "加一".into(),
-            move || number.set(number.get() + 1),
-        ))
+        .child(
+            button(
+                || "加一，长按加十".into(),
+                move || number.set(number.get() + 1),
+            )
+            .on_long_press(move || number.set(number.get() + 10)),
+        )
 }
 
 /// Greets the user by the name that they write. It is still there when the app starts again.

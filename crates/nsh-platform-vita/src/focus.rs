@@ -10,7 +10,7 @@ use nsh_core::{platform, tailwind::state};
 use vitakit_input::{PadButton, PadEvent, TouchEvent};
 
 use crate::{
-    scrolling::Scrolling,
+    scrolling::{DRAG_DISTANCE, Scrolling},
     views::{Place, Views},
 };
 
@@ -50,12 +50,25 @@ pub struct Focus {
     press: Option<Press>,
     /// A finger that does not press yet.
     waiting_finger: Option<WaitingFinger>,
+    /// Where and when the finger touched the screen last.
+    last_touch: Option<Touch>,
+}
+
+struct Touch {
+    x: f32,
+    y: f32,
+    started: time::Instant,
+    /// The finger has moved since then.
+    has_moved: bool,
 }
 
 struct Press {
     /// Has the focus, unless it is one that never gets it.
     view: nsh_core::NodeId,
     pressed_with: PressedWith,
+    started: time::Instant,
+    /// The press has counted as a long one, so nothing happens when it ends.
+    is_long: bool,
 }
 
 struct WaitingFinger {
@@ -93,6 +106,7 @@ impl Focus {
             earlier_views: Vec::new(),
             press: None,
             waiting_finger: None,
+            last_touch: None,
         }
     }
 
@@ -126,7 +140,15 @@ impl Focus {
         }
 
         match touch_event {
-            Some(TouchEvent::Pressed { x, y }) => self.touch(views.find_front_place(x, y)),
+            Some(TouchEvent::Pressed { x, y }) => {
+                self.last_touch = Some(Touch {
+                    x,
+                    y,
+                    started: time::Instant::now(),
+                    has_moved: false,
+                });
+                self.touch(views.find_front_place(x, y));
+            }
             Some(TouchEvent::Moved { x, y }) => self.check_finger(x, y, &places),
             Some(TouchEvent::Released) => {
                 self.stop_waiting();
@@ -134,6 +156,7 @@ impl Focus {
             }
             None => {}
         }
+        self.check_long_press(views);
 
         pressed_view
     }
@@ -362,11 +385,43 @@ impl Focus {
             self.set_view(Some(view));
         }
         self.press(view, PressedWith::Finger);
+
+        // A finger that had to wait has been there for longer.
+        if let (Some(press), Some(touch)) = (&mut self.press, &self.last_touch) {
+            press.started = touch.started;
+        }
+    }
+
+    /// A press that is long enough counts at once, if the app has code for that. A finger has to
+    /// stay where it is.
+    fn check_long_press(&mut self, views: &Views) {
+        let Some(press) = &mut self.press else {
+            return;
+        };
+        let Some(delay) = views.find_long_press_delay(press.view) else {
+            return;
+        };
+        let has_moved = press.pressed_with == PressedWith::Finger
+            && self
+                .last_touch
+                .as_ref()
+                .is_some_and(|touch| touch.has_moved);
+        if press.is_long || has_moved || press.started.elapsed() < delay {
+            return;
+        }
+
+        press.is_long = true;
+        let view = press.view;
+        self.send(view, nsh_core::EventKind::LongPress);
     }
 
     /// A press ends without counting when the finger leaves the view, and one that has not started
     /// yet never will.
     fn check_finger(&mut self, x: f32, y: f32, places: &[Place]) {
+        if let Some(touch) = &mut self.last_touch {
+            touch.has_moved |= (x - touch.x).hypot(y - touch.y) > DRAG_DISTANCE;
+        }
+
         let pressed_view = match &self.waiting_finger {
             Some(finger) => Some(finger.view),
             None => self.press.as_ref().map(|press| press.view),
@@ -440,20 +495,30 @@ impl Focus {
     }
 
     fn press(&mut self, view: nsh_core::NodeId, pressed_with: PressedWith) {
-        self.press = Some(Press { view, pressed_with });
+        self.press = Some(Press {
+            view,
+            pressed_with,
+            started: time::Instant::now(),
+            is_long: false,
+        });
         self.nsh
             .set_states(view, self.find_focus_state(view) | state::PRESSED);
         self.send(view, nsh_core::EventKind::PressDown);
     }
 
-    /// The press counts when the button or the finger comes up, as with a mouse.
-    /// Returns the view that was pressed then.
+    /// The press counts when the button or the finger comes up, as with a mouse, unless it was a long
+    /// one. Returns the view that was pressed then.
     fn release(&mut self, pressed_with: PressedWith) -> Option<nsh_core::NodeId> {
         if !self.is_pressed_with(pressed_with) {
             return None;
         }
 
+        let is_long = self.press.as_ref().is_some_and(|press| press.is_long);
         let view = self.end_press()?;
+        if is_long {
+            return None;
+        }
+
         self.send(view, nsh_core::EventKind::Press);
 
         Some(view)

@@ -9,7 +9,7 @@ use vitakit_input::{Sticks, TouchEvent};
 use crate::views::Views;
 
 /// A finger that moves farther than this, in pixels, scrolls. It does not press anything then.
-const DRAG_DISTANCE: f32 = 10.0;
+pub const DRAG_DISTANCE: f32 = 10.0;
 
 /// How many screens it takes to measure the speed of a finger.
 const MEASURED_SCREENS: usize = 5;

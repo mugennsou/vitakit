@@ -128,6 +128,7 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
             // These are for the keyboard, which reads them itself.
             touch_event = None;
             pad_events.clear();
+            buttons.forget_held_buttons();
         } else {
             scrolling.push(pad.read_sticks()?, &mut views);
         }

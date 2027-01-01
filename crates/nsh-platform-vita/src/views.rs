@@ -3,10 +3,10 @@
 mod pages;
 mod shapes;
 
-use std::{collections, sync::Arc};
+use std::{collections, sync::Arc, time};
 
 use anyhow::Context as _;
-use nsh_core::navigation;
+use nsh_core::{input, navigation};
 
 use crate::{
     buttons,
@@ -52,6 +52,9 @@ struct View {
     input: Option<Box<TextInput>>,
     /// Whether the app wants to know when the user presses the view.
     is_pressable: bool,
+    hears_long_press: bool,
+    /// How long a press has to be to count as a long one, in milliseconds.
+    long_press_delay: Option<f32>,
     /// Whether the app has code for buttons of the Vita that are pressed on the view or inside it.
     listens_to_buttons: bool,
     /// The app does not let the user press the view at the moment.
@@ -259,11 +262,13 @@ impl Views {
             {
                 let view = self.view(id)?;
                 view.is_pressable = events.contains(nsh_core::EventKind::Press);
+                view.hears_long_press = events.contains(nsh_core::EventKind::LongPress);
                 view.listens_to_buttons = events.contains(buttons::QUESTION);
             }
             nsh_core::MountItem::ViewProps { id, props } if are_supported_props(&props) => {
                 let view = self.view(id)?;
                 view.is_disabled = props.disabled;
+                view.long_press_delay = props.long_press_delay;
                 view.never_gets_focus = props.focusable == Some(false);
             }
             // The states in which the view looks different, such as pressed. `focus` tells NSH
@@ -298,6 +303,15 @@ impl Views {
             true => -hidden_above,
             false => hidden_below.max(0.0),
         }
+    }
+
+    /// How long a press of a view has to be to count as a long one. None if the app has no code for
+    /// that.
+    pub fn find_long_press_delay(&self, id: nsh_core::NodeId) -> Option<time::Duration> {
+        let view = self.views.get(&id).filter(|view| view.hears_long_press)?;
+        let milliseconds = view.long_press_delay.unwrap_or(input::LONG_PRESS);
+
+        Some(time::Duration::from_millis(milliseconds as u64))
     }
 
     /// The views that can be pressed, from back to front.
@@ -594,6 +608,8 @@ impl Default for View {
             image: None,
             input: None,
             is_pressable: false,
+            hears_long_press: false,
+            long_press_delay: None,
             listens_to_buttons: false,
             is_disabled: false,
             never_gets_focus: false,
@@ -764,6 +780,7 @@ fn are_supported(events: nsh_core::EventMask, kind: nsh_core::ViewKind) -> bool 
     }
     for event in [
         nsh_core::EventKind::Press,
+        nsh_core::EventKind::LongPress,
         nsh_core::EventKind::PressDown,
         nsh_core::EventKind::PressUp,
         nsh_core::EventKind::Focus,
@@ -782,6 +799,7 @@ fn are_supported(events: nsh_core::EventMask, kind: nsh_core::ViewKind) -> bool 
 fn are_supported_props(props: &nsh_core::ViewProps) -> bool {
     let supported_part = nsh_core::ViewProps {
         disabled: props.disabled,
+        long_press_delay: props.long_press_delay,
         // A view that gets the focus without being pressable is not supported yet.
         focusable: props.focusable.filter(|is_focusable| !is_focusable),
         // For screen readers, which the Vita does not have.
