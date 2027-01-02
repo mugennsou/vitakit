@@ -65,6 +65,15 @@ pub fn circle_confirms() -> anyhow::Result<bool> {
     }
 }
 
+/// Whether the user wants to see 15:00 instead of 3:00 PM.
+pub fn uses_24_hour_clock() -> anyhow::Result<bool> {
+    match read_setting(SCE_SYSTEM_PARAM_ID_TIME_FORMAT)? {
+        SCE_SYSTEM_PARAM_TIME_FORMAT_24HR => Ok(true),
+        SCE_SYSTEM_PARAM_TIME_FORMAT_12HR => Ok(false),
+        number => anyhow::bail!("the system has an unknown time format: {number}"),
+    }
+}
+
 /// Reads any setting that is a number. `id` is one of `SCE_SYSTEM_PARAM_ID_…`.
 pub fn read_setting(id: SceSystemParamId) -> anyhow::Result<u32> {
     start()?;
