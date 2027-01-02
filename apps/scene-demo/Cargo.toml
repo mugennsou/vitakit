@@ -1,0 +1,17 @@
+[package]
+name = "scene-demo"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[package.metadata.vita]
+title_id = "SCEN00001"
+title = "Scene Demo"
+
+[dependencies]
+anyhow = "1"
+nsh-core = { git = "https://github.com/mugennsou/vitakit.git", branch = "vendor/nsh-for-vita" }
+nsh-platform-vita = { path = "../../crates/nsh-platform-vita" }
+vitakit-gxm = { path = "../../crates/vitakit-gxm" }
+vitakit-log = { path = "../../crates/vitakit-log" }
+vitakit-scene = { path = "../../crates/vitakit-scene" }
