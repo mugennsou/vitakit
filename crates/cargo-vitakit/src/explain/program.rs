@@ -3,13 +3,16 @@
 //!
 //! A position counts the bytes from the start of the code.
 
-use std::fs;
+use std::{fs, path};
 
 use anyhow::Context as _;
-use cargo_metadata::camino;
 use object::{Object as _, ObjectSegment as _, ObjectSymbol as _};
 
+use crate::build;
+
 pub struct Program {
+    /// Is also in the crash files of this build.
+    pub module_id: u32,
     functions: Vec<Function>,
     code: Vec<u8>,
 }
@@ -21,11 +24,11 @@ struct Function {
 }
 
 impl Program {
-    pub fn open(elf_path: &camino::Utf8Path) -> anyhow::Result<Self> {
-        let bytes = fs::read(elf_path).with_context(|| {
-            format!("there is no {elf_path}. The app has to be built on this computer")
-        })?;
-        let elf = object::File::parse(&*bytes)?;
+    pub fn open(elf_path: &path::Path) -> anyhow::Result<Self> {
+        let bytes =
+            fs::read(elf_path).with_context(|| format!("cannot open {}", elf_path.display()))?;
+        let elf = object::File::parse(&*bytes)
+            .with_context(|| format!("{} is not an ELF file", elf_path.display()))?;
 
         let code = elf.segments().next().context("the program is empty")?;
         let functions = elf
@@ -40,6 +43,7 @@ impl Program {
             .collect();
 
         Ok(Self {
+            module_id: build::find_module_id(&bytes),
             functions,
             code: code.data()?.to_vec(),
         })

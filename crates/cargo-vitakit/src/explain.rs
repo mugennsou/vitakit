@@ -7,12 +7,9 @@ use std::path;
 
 use anyhow::Context as _;
 
-use crate::{
-    build,
-    explain::{
-        crash_file::{CrashFile, Registers, Thread},
-        program::Program,
-    },
+use crate::explain::{
+    crash_file::{CrashFile, Registers, Thread},
+    program::Program,
 };
 
 /// Callers further away than this rarely help.
@@ -25,14 +22,22 @@ const NULL_POINTER_END: u32 = 0x1000;
 /// A function that has no space left on the stack uses memory this close to the end of its own.
 const MAX_STACK_DISTANCE: u32 = 0x1000;
 
-pub fn explain_crash(crash_path: &path::Path, directory: &path::Path) -> anyhow::Result<()> {
-    let app = build::find_compiled_app(directory)?;
-    let program = Program::open(&app.elf_path)?;
+const OTHER_BUILD: &str = "\
+The ELF file is from another build or another app than the crash file, so the names below are wrong.
+Only the one that was built together with the installed .vpk has the right names.
+";
+
+/// The ELF file has the names of the functions. The crash file only has addresses.
+pub fn explain_crash(elf_path: &path::Path, crash_path: &path::Path) -> anyhow::Result<()> {
+    let program = Program::open(elf_path)?;
 
     let crash = CrashFile::open(crash_path)?;
-    let code_start = crash
-        .find_code_start(&app.program_name)
-        .with_context(|| format!("another app crashed, not {}", app.program_name))?;
+    let app = crash
+        .find_app()
+        .context("the file does not say which app crashed")?;
+    let code_start = app
+        .find_code_start()
+        .context("the file does not say where the app was")?;
     let thread = crash
         .find_crashed_thread()
         .context("the file does not say which part of the app crashed")?;
@@ -40,11 +45,11 @@ pub fn explain_crash(crash_path: &path::Path, directory: &path::Path) -> anyhow:
         .find_registers(thread)
         .context("the file does not say what the app was doing")?;
 
-    println!(
-        "{} crashed in the thread `{}`.",
-        app.program_name,
-        thread.name()
-    );
+    if app.id != program.module_id {
+        println!("{OTHER_BUILD}");
+    }
+
+    println!("{} crashed in the thread `{}`.", app.name(), thread.name());
     println!("\nWhy:\n  {}", describe_reason(thread, registers));
 
     let place = match program.find_function(thread.next_instruction.wrapping_sub(code_start)) {
@@ -57,8 +62,6 @@ pub fn explain_crash(crash_path: &path::Path, directory: &path::Path) -> anyhow:
     for caller in find_callers(&crash, registers, &program, code_start) {
         println!("  {caller}");
     }
-
-    println!("\nThe names are wrong if the app was built again after it was installed.");
 
     Ok(())
 }

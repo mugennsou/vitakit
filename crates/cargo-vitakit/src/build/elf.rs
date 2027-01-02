@@ -85,14 +85,6 @@ pub fn compile_elf(app: &App) -> anyhow::Result<camino::Utf8PathBuf> {
     elf_path.context("cargo did not report the compiled program")
 }
 
-/// The program that the last build has left here.
-pub fn find_last_elf(app: &App) -> camino::Utf8PathBuf {
-    app.target_directory
-        .join(VITA_TARGET)
-        .join("release")
-        .join(format!("{}.elf", app.program_name))
-}
-
 /// Says what to add to the app if it uses packages that do not compile for the Vita. Cargo only reads
 /// this from the project that is built, so no package can do it for the app.
 fn replacement_help(app: &App) -> anyhow::Result<String> {

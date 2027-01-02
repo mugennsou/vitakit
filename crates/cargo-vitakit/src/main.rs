@@ -61,12 +61,11 @@ enum VitakitCommand {
 
     /// Say why and where an app crashed on a PS Vita
     Explain {
+        /// The file target/vpk/….elf, which was built together with the .vpk of the app
+        elf_file: path::PathBuf,
+
         /// The file psp2core-….psp2dmp, which the PS Vita has saved in ux0:data
         crash_file: path::PathBuf,
-
-        /// The directory with the app's Cargo.toml
-        #[arg(default_value = ".")]
-        directory: path::PathBuf,
     },
 }
 
@@ -86,8 +85,8 @@ fn main() -> anyhow::Result<()> {
         VitakitCommand::Build { directory } => build::build_app(&directory).map(drop),
         VitakitCommand::Run { directory, usb } => run::run_app(&directory, usb),
         VitakitCommand::Explain {
+            elf_file,
             crash_file,
-            directory,
-        } => explain::explain_crash(&crash_file, &directory),
+        } => explain::explain_crash(&elf_file, &crash_file),
     }
 }

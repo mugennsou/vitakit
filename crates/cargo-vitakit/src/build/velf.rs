@@ -94,7 +94,6 @@ pub fn create_velf(elf_bytes: &[u8], module_name: &str) -> anyhow::Result<Velf> 
     let mut segments = read_loaded_segments(&elf)?;
 
     let libraries = imports::read_imported_libraries(&elf)?;
-    let module_id = u32::from_le_bytes(*sha2::Sha256::digest(elf_bytes).first_chunk().unwrap());
     let module_info_section = elf
         .section_by_name(MODULE_INFO_SECTION)
         .context("the linker script left no space for the module info")?;
@@ -103,7 +102,7 @@ pub fn create_velf(elf_bytes: &[u8], module_name: &str) -> anyhow::Result<Velf> 
         &segments,
         &libraries,
         module_name,
-        module_id,
+        find_module_id(elf_bytes),
         module_info_section.address() as u32,
     )?;
     anyhow::ensure!(
@@ -130,6 +129,11 @@ pub fn create_velf(elf_bytes: &[u8], module_name: &str) -> anyhow::Result<Velf> 
         relocations::encode_relocations(&relocations)?,
         (module_info_segment as u32) << 30 | module_info_offset,
     ))
+}
+
+/// A number that is different for each build. The Vita also writes it into its crash files.
+pub fn find_module_id(elf_bytes: &[u8]) -> u32 {
+    u32::from_le_bytes(*sha2::Sha256::digest(elf_bytes).first_chunk().unwrap())
 }
 
 fn read_loaded_segments(elf: &LinkedElf) -> anyhow::Result<Vec<LoadedSegment>> {
