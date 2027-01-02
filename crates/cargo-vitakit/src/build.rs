@@ -21,6 +21,9 @@ pub use version::read_version;
 pub struct BuiltApp {
     pub title_id: String,
     pub vpk_path: camino::Utf8PathBuf,
+    /// The same program with the names of its functions, which the Vita does not need. The command
+    /// `explain` does.
+    pub elf_path: camino::Utf8PathBuf,
 }
 
 pub fn build_app(directory: &path::Path) -> anyhow::Result<BuiltApp> {
@@ -37,12 +40,13 @@ pub fn build_app(directory: &path::Path) -> anyhow::Result<BuiltApp> {
     let sfo_bytes = sfo::create_sfo(&app)?;
 
     let vpk_path = vpk::create_vpk(&app, &eboot_bytes, &sfo_bytes)?;
-    // It has the names of the functions, which the Vita does not need. The command `explain` does.
-    fs::write(vpk_path.with_extension("elf"), &elf_bytes)?;
+    let elf_path = vpk_path.with_extension("elf");
+    fs::write(&elf_path, &elf_bytes)?;
     println!("Built {vpk_path}");
 
     Ok(BuiltApp {
         title_id: app.title_id,
         vpk_path,
+        elf_path,
     })
 }

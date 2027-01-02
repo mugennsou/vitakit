@@ -3,6 +3,7 @@
 //! The plugin vitacompanion on the Vita receives files and commands. The crate `vita-link` talks
 //! to it.
 
+mod crash_watch;
 mod mac_pipe;
 
 use std::{fs, io, thread, time};
@@ -11,6 +12,7 @@ use anyhow::Context as _;
 use cargo_metadata::camino;
 use vita_link::{Command, Device, TitleId, Vita, VitaPath, ops, usb};
 
+use crash_watch::CrashWatch;
 use mac_pipe::MacPipe;
 
 const VITA_NOT_FOUND: &str = "\
@@ -30,14 +32,19 @@ It lasts until the PS Vita restarts. `usb auto` instead of `usb on` turns USB on
 
 const APP_IS_STARTED: &str = "\
 Started. If the PS Vita shows its lock screen, unlock it to see the app.
-Ctrl-C ends the log here, and the app stays open.";
+If the app crashes, this says why. Ctrl-C ends the log here, and the app stays open.";
 
 const APP_HAS_NO_LOG: &str = "\
 The app has not logged anything yet. If it is not open on the PS Vita, open it there. If it is,
 check that its `main` begins with `vitakit_log::start();`.";
 
-/// Installs the app, replacing an earlier version, starts it, and shows its log until Ctrl-C.
-pub fn open_vpk(vpk_path: &camino::Utf8Path, title_id: &str) -> anyhow::Result<()> {
+/// Installs the app, replacing an earlier version, starts it, and shows its log. The Vita does not
+/// tell when an app is closed, so this goes on until the app crashes or the developer presses Ctrl-C.
+/// Returns where the crash file is on the computer.
+pub fn run_until_crash(
+    vpk_path: &camino::Utf8Path,
+    title_id: &str,
+) -> anyhow::Result<camino::Utf8PathBuf> {
     let title_id: TitleId = title_id.parse()?;
     let mut vita = connect()?;
 
@@ -49,13 +56,14 @@ pub fn open_vpk(vpk_path: &camino::Utf8Path, title_id: &str) -> anyhow::Result<(
     let log_path = VitaPath::parse(&format!("ux0:data/{title_id}/app.log"))?;
     set_old_log_aside(&mut vita, &log_path, &title_id)?;
 
+    let mut crash_watch = CrashWatch::start(&mut vita)?;
     vita.run(&[Command::Screen(true)])?;
     ops::launch(&mut vita, &title_id)?;
     println!("{APP_IS_STARTED}");
 
-    wait_for_log(&mut vita, &log_path)?;
+    let crash_file = show_log(&mut vita, &log_path, &mut crash_watch)?;
 
-    show_log(&mut vita, &log_path)
+    download_crash_file(&mut vita, &crash_file, vpk_path)
 }
 
 fn connect() -> anyhow::Result<Device<usb::Usb>> {
@@ -122,35 +130,49 @@ fn set_old_log_aside(
     }
 }
 
-/// The app creates its log when it starts.
-fn wait_for_log(vita: &mut impl Vita, log_path: &VitaPath) -> anyhow::Result<()> {
+/// Copies what the app adds to its log until it crashes. The lines already look like those in the
+/// emulator. Returns where the crash file is on the Vita.
+fn show_log(
+    vita: &mut impl Vita,
+    log_path: &VitaPath,
+    crash_watch: &mut CrashWatch,
+) -> anyhow::Result<VitaPath> {
     let start = time::Instant::now();
+    let mut shown_bytes = 0;
     let mut has_explained = false;
 
     loop {
-        match vita.stat(log_path) {
-            Err(vita_link::Error::NotFound(_)) => {}
-            result => return Ok(result.map(drop)?),
+        match vita.read(log_path, shown_bytes, u64::MAX, &mut io::stdout()) {
+            // The app creates its log when it starts.
+            Err(vita_link::Error::NotFound(_)) => {
+                if !has_explained && start.elapsed() > time::Duration::from_secs(10) {
+                    println!("{APP_HAS_NO_LOG}");
+                    has_explained = true;
+                }
+            }
+            result => {
+                shown_bytes += result
+                    .context("lost the PS Vita. It may be asleep, or the cable is unplugged")?;
+            }
         }
 
-        if !has_explained && start.elapsed() > time::Duration::from_secs(10) {
-            println!("{APP_HAS_NO_LOG}");
-            has_explained = true;
+        if let Some(crash_file) = crash_watch.find_crash_file(vita)? {
+            return Ok(crash_file);
         }
 
         thread::sleep(time::Duration::from_millis(500));
     }
 }
 
-/// Copies what the app adds to its log. The lines already look like those in the emulator.
-fn show_log(vita: &mut impl Vita, log_path: &VitaPath) -> anyhow::Result<()> {
-    let mut shown_bytes = 0;
+/// Puts the crash file next to the `.vpk`, and leaves it on the Vita too.
+fn download_crash_file(
+    vita: &mut impl Vita,
+    crash_file: &VitaPath,
+    vpk_path: &camino::Utf8Path,
+) -> anyhow::Result<camino::Utf8PathBuf> {
+    let path = vpk_path.with_file_name(crash_file.name());
+    vita.read(crash_file, 0, u64::MAX, &mut fs::File::create(&path)?)
+        .with_context(|| format!("cannot copy {crash_file}"))?;
 
-    loop {
-        shown_bytes += vita
-            .read(log_path, shown_bytes, u64::MAX, &mut io::stdout())
-            .context("lost the PS Vita. It may be asleep, or the cable is unplugged")?;
-
-        thread::sleep(time::Duration::from_millis(500));
-    }
+    Ok(path)
 }
