@@ -6,6 +6,7 @@ mod elf;
 mod sdk;
 mod sfo;
 mod velf;
+mod version;
 mod vpk;
 
 use std::{fs, path};
@@ -15,6 +16,7 @@ use cargo_metadata::camino;
 pub use app::read_app;
 pub use elf::REPLACED_PACKAGES;
 pub use velf::find_module_id;
+pub use version::read_version;
 
 pub struct BuiltApp {
     pub title_id: String,
@@ -25,7 +27,8 @@ pub fn build_app(directory: &path::Path) -> anyhow::Result<BuiltApp> {
     let app = app::read_app(directory)?;
 
     let compiled_path = elf::compile_elf(&app)?;
-    let elf_bytes = fs::read(compiled_path)?;
+    let mut elf_bytes = fs::read(compiled_path)?;
+    version::write_version(&mut elf_bytes, &version::find_version(&app))?;
 
     // The Vita does not run ELF files. It wants its own variant of them, inside a container.
     let velf = velf::create_velf(&elf_bytes, &app.program_name)?;

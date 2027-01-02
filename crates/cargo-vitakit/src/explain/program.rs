@@ -13,6 +13,8 @@ use crate::build;
 pub struct Program {
     /// Is also in the crash files of this build.
     pub module_id: u32,
+    /// What the app writes to its log when it starts.
+    pub version: Option<String>,
     functions: Vec<Function>,
     code: Vec<u8>,
 }
@@ -44,6 +46,7 @@ impl Program {
 
         Ok(Self {
             module_id: build::find_module_id(&bytes),
+            version: build::read_version(&elf),
             functions,
             code: code.data()?.to_vec(),
         })

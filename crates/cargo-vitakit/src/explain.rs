@@ -45,6 +45,9 @@ pub fn explain_crash(elf_path: &path::Path, crash_path: &path::Path) -> anyhow::
         .find_registers(thread)
         .context("the file does not say what the app was doing")?;
 
+    if let Some(version) = &program.version {
+        println!("The ELF file is {version}.\n");
+    }
     if app.id != program.module_id {
         println!("{OTHER_BUILD}");
     }

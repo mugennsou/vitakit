@@ -25,6 +25,9 @@ pub struct Log {
 
 /// Starts the log. Calling it again only returns the same log.
 ///
+/// The first line says which build of the app it is, such as `DEMO00001 0.1.0+1a2b3c4`, with the
+/// version and the commit.
+///
 /// The terminal shows the log while the app runs in the emulator. The file is
 /// `ux0:data/TITLE_ID/app.log`, and that of the run before is `previous.log` in the same folder.
 pub fn start() -> &'static Log {
@@ -35,12 +38,14 @@ pub fn start() -> &'static Log {
         output: Mutex::new(Output::open()),
     });
 
-    // Fails only if the app has chosen another log, which then stays.
-    let _ = log::set_logger(log);
-
     // Packages use the levels debug and trace for details that only their own authors need, so
     // these are left out.
     log::set_max_level(log::LevelFilter::Info);
+
+    // Fails if the log has started before, or if the app has chosen another one, which then stays.
+    if log::set_logger(log).is_ok() {
+        log::info!("{}", system::read_app_version());
+    }
 
     // Rust would only print the reason, which nobody sees on a real Vita, and then crash the app,
     // which leaves a black screen there. This ends the app normally instead.

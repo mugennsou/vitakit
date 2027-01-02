@@ -19,6 +19,7 @@ pub struct App {
     pub program_name: String,
     pub title_id: String,
     pub title: String,
+    pub version: String,
     pub target_directory: camino::Utf8PathBuf,
     /// The same as the directory of the app, if the app is not in a workspace.
     pub workspace_directory: camino::Utf8PathBuf,
@@ -66,6 +67,7 @@ pub fn read_app(directory: &path::Path) -> anyhow::Result<App> {
         program_name: find_program_name(package)?,
         title_id: settings.title_id,
         title: settings.title,
+        version: package.version.to_string(),
         target_directory: metadata.target_directory,
         workspace_directory: metadata.workspace_root,
     })
