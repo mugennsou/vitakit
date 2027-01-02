@@ -8,7 +8,7 @@
 - `crates/vitakit-fonts`: reads the fonts of the Vita and those that an app brings, and finds one for each character
 - `crates/vitakit-input`: reads the buttons and the touch screen of the Vita
 - `crates/vitakit-net`: makes HTTPS requests, and downloads files to the memory card of the Vita
-- `crates/vitakit-system`: knows the folder where an app keeps its files, and the settings of the Vita
+- `crates/vitakit-system`: knows the folder where an app keeps its files, and the settings, the time and the battery of the Vita
 - `crates/vitakit-log`: shows what apps log, and keeps it in a file on the Vita
 - `crates/nsh-platform-vita`: runs apps made with NSH, a UI framework, on the Vita
 - `apps/*`: Vita apps
