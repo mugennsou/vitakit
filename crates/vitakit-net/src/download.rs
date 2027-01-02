@@ -38,7 +38,7 @@ static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 /// that was cancelled, when the same download starts again.
 pub struct Download {
     pub url: String,
-    /// Where to put the file, for example `ux0:data/my-app/card.jpg`. Missing directories are
+    /// Where to put the file, for example `ux0:data/my-app/photo.jpg`. Missing directories are
     /// created.
     pub path: path::PathBuf,
     /// What the SHA-256 of the file has to be, in hexadecimal. None if it does not matter.

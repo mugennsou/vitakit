@@ -16,9 +16,9 @@ static SOURCES: Mutex<Vec<Source>> = Mutex::new(Vec::new());
 /// `main`, before [`run_app`](crate::run_app).
 ///
 /// ```ignore
-/// nsh_platform_vita::provide_pictures("card:", move |name| database.read_picture(name));
+/// nsh_platform_vita::provide_pictures("photo:", move |name| database.read_picture(name));
 ///
-/// image("card:46986414") // The name is 46986414.
+/// image("photo:beach") // The name is beach.
 /// ```
 ///
 /// The code gets the address without the prefix, and returns the content of a JPEG or PNG file. If it
