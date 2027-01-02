@@ -4,6 +4,7 @@
 
 - `crates/cargo-vitakit`: the command, runs on the computer
 - `crates/vitakit-gxm`: draws with the GPU of the Vita
+- `crates/vitakit-scene`: has the camera, simple models and lights for three-dimensional scenes
 - `crates/vitakit-fonts`: reads the fonts of the Vita and those that an app brings, and finds one for each character
 - `crates/vitakit-input`: reads the buttons and the touch screen of the Vita
 - `crates/vitakit-net`: makes HTTPS requests, and downloads files to the memory card of the Vita
