@@ -83,6 +83,12 @@ impl Views {
         shapes.extend(shapes::find_shadows(view, place));
         shapes.push(shapes::find_background(view, place));
 
+        if let Some(renderer) = self.renderers.get(&place.id) {
+            shapes.push(vitakit_gxm::Shape::Clip(place.clip.overlap(&place.area())));
+            shapes.extend(renderer.draw(place.area()));
+            shapes.push(vitakit_gxm::Shape::Clip(place.clip));
+        }
+
         if let Some(image) = &view.image
             && let Some(picture) =
                 self.pictures

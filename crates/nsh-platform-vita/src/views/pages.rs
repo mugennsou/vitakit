@@ -119,13 +119,13 @@ impl Views {
         self.dialogs.push(dialog);
     }
 
-    /// Whether a dialog is part of the app at the moment, and not on a page that is covered.
-    pub(super) fn is_dialog_open(&self, dialog: nsh_core::NodeId) -> bool {
-        let mut id = dialog;
-        while id != nsh_core::ROOT_ID {
-            let view = &self.views[&id];
+    /// Whether a view or a dialog is part of the app at the moment, and not on a page that is covered.
+    pub(super) fn is_shown(&self, id: nsh_core::NodeId) -> bool {
+        let mut next = id;
+        while next != nsh_core::ROOT_ID {
+            let view = &self.views[&next];
             match view.parent {
-                Some(parent) if !view.is_hidden && !view.is_away => id = parent,
+                Some(parent) if !view.is_hidden && !view.is_away => next = parent,
                 _ => return false,
             }
         }
@@ -146,7 +146,7 @@ impl Views {
     }
 
     fn find_front_dialog(&self) -> Option<nsh_core::NodeId> {
-        let mut open_dialogs = self.dialogs.iter().filter(|id| self.is_dialog_open(**id));
+        let mut open_dialogs = self.dialogs.iter().filter(|id| self.is_shown(**id));
 
         open_dialogs.next_back().copied()
     }

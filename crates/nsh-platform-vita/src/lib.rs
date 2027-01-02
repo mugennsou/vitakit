@@ -7,6 +7,8 @@ mod app_pictures;
 mod buttons;
 mod changes;
 mod focus;
+mod frame_times;
+mod gpu_views;
 mod network;
 mod pictures;
 mod screen;
@@ -30,6 +32,8 @@ use vitakit_input::{Pad, PadEvent, TouchEvent, TouchScreen};
 
 pub use app_pictures::provide_pictures;
 pub use buttons::{ActiveButton, ButtonListener, active_buttons, press_button};
+pub use frame_times::log_frame_times;
+pub use gpu_views::{GpuRenderer, GpuViewExt};
 pub use screen::keep_screen_on;
 pub use take_focus::TakeFocus;
 pub use vitakit_input::PadButton;
@@ -38,6 +42,7 @@ use crate::{
     buttons::Buttons,
     changes::ChangeSender,
     focus::Focus,
+    frame_times::FrameTimes,
     network::Network,
     pictures::Pictures,
     scrolling::Scrolling,
@@ -114,12 +119,15 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
     let mut scrolling = Scrolling::new();
     let mut typing = Typing::new(engine.control());
     let mut drawings_left = 0;
+    let mut frame_times = FrameTimes::new();
     loop {
+        frame_times.start_frame();
+
         // Runs the code of the app that is due, which may send changes.
         engine.pump();
 
         for change in changes.try_iter() {
-            views.apply(change)?;
+            views.apply(change, &gpu)?;
         }
         if views.have_changed {
             views.update_pages();
@@ -162,17 +170,20 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
             typing.start(view, &mut views);
         }
 
-        if mem::take(&mut views.have_changed) {
+        frame_times.finish_app();
+
+        let has_renderers = views.update_renderers(&gpu)?;
+        frame_times.finish_renderers();
+
+        // The keyboard has to disappear again when it is closed.
+        let have_views_changed = mem::take(&mut views.have_changed);
+        if have_views_changed || has_renderers || typing.is_open() {
             drawings_left = DRAWINGS_PER_CHANGE;
         }
 
-        // Each of them waits for the screen in the end, so the loop runs 60 times a second.
-        if typing.is_open() {
-            gpu.show_behind_dialog(&views.shapes()?)?;
-            // The keyboard has to disappear again when it is closed.
-            drawings_left = DRAWINGS_PER_CHANGE;
-        } else if drawings_left > 0 {
-            gpu.show(&views.shapes()?)?;
+        // Both wait for the screen in the end, so the loop runs 60 times a second.
+        if drawings_left > 0 {
+            draw(&mut gpu, &mut views, typing.is_open(), &mut frame_times)?;
             drawings_left -= 1;
         } else {
             gpu.wait_for_refresh()?;
@@ -182,6 +193,28 @@ fn run_main_loop(root: element::Root) -> anyhow::Result<()> {
         if wants_frame.swap(false, atomic::Ordering::Relaxed) {
             engine.control().frame();
         }
+    }
+}
+
+/// Shows the views, and the keyboard of the system in front of them.
+fn draw(
+    gpu: &mut vitakit_gxm::Gpu,
+    views: &mut Views,
+    is_keyboard_open: bool,
+    frame_times: &mut FrameTimes,
+) -> anyhow::Result<()> {
+    let shapes = views.shapes()?;
+    frame_times.finish_views();
+
+    if is_keyboard_open {
+        gpu.show_behind_dialog(&shapes)
+    } else if frame_times.is_log_due() {
+        let drawing_times = gpu.show_and_measure(&shapes)?;
+        frame_times.log(&drawing_times);
+
+        Ok(())
+    } else {
+        gpu.show(&shapes)
     }
 }
 

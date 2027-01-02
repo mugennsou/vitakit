@@ -2,6 +2,7 @@
 
 mod drawing;
 mod pages;
+mod renderers;
 mod scroll;
 mod scroll_bar;
 mod shapes;
@@ -13,6 +14,7 @@ use nsh_core::{input, navigation};
 
 use crate::{
     buttons,
+    gpu_views::GpuRenderer,
     pictures::Pictures,
     text::{GlyphPictures, VitaTextEngine},
     text_inputs::TextInput,
@@ -23,6 +25,8 @@ pub struct Views {
     views: collections::HashMap<nsh_core::NodeId, View>,
     /// All dialogs, the newest last. Some may not be open.
     dialogs: Vec<nsh_core::NodeId>,
+    /// What draws the views that the app draws itself.
+    renderers: collections::HashMap<nsh_core::NodeId, Box<dyn GpuRenderer>>,
     glyph_pictures: GlyphPictures,
     pictures: Pictures,
     /// For the texts of inputs. NSH has its own for all other texts.
@@ -147,6 +151,7 @@ impl Views {
         Self {
             views: collections::HashMap::from([(nsh_core::ROOT_ID, View::default())]),
             dialogs: Vec::new(),
+            renderers: collections::HashMap::new(),
             glyph_pictures,
             text_engine,
             pictures,
@@ -156,7 +161,11 @@ impl Views {
         }
     }
 
-    pub fn apply(&mut self, change: nsh_core::MountItem) -> anyhow::Result<()> {
+    pub fn apply(
+        &mut self,
+        change: nsh_core::MountItem,
+        gpu: &vitakit_gxm::Gpu,
+    ) -> anyhow::Result<()> {
         self.have_changed = true;
 
         match change {
@@ -179,6 +188,7 @@ impl Views {
                 self.remove(id);
                 self.views.remove(&id);
                 self.dialogs.retain(|dialog| *dialog != id);
+                self.free_renderer(id, gpu)?;
             }
             nsh_core::MountItem::Frame { id, frame } => {
                 self.view(id)?.frame = frame;
@@ -255,6 +265,9 @@ impl Views {
                     resize_mode,
                     position: options.position,
                 });
+            }
+            nsh_core::MountItem::GpuView { id, source } => {
+                self.set_renderer(id, source.as_ref(), gpu)?;
             }
             nsh_core::MountItem::ScreenConfig { id, config } => {
                 let view = self.view(id)?;
@@ -432,7 +445,7 @@ impl Views {
         let mut layers = Vec::new();
         self.add_layers(root.clone(), &mut layers);
         for dialog in &self.dialogs {
-            if self.is_dialog_open(*dialog) {
+            if self.is_shown(*dialog) {
                 let place = Place {
                     id: *dialog,
                     ..root.clone()
