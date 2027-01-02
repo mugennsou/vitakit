@@ -61,7 +61,7 @@ pub fn run_until_crash(
     ops::launch(&mut vita, &title_id)?;
     println!("{APP_IS_STARTED}");
 
-    let crash_file = show_log(&mut vita, &log_path, &mut crash_watch)?;
+    let crash_file = show_log_until_crash(&mut vita, &log_path, &mut crash_watch)?;
 
     download_crash_file(&mut vita, &crash_file, vpk_path)
 }
@@ -132,7 +132,7 @@ fn set_old_log_aside(
 
 /// Copies what the app adds to its log until it crashes. The lines already look like those in the
 /// emulator. Returns where the crash file is on the Vita.
-fn show_log(
+fn show_log_until_crash(
     vita: &mut impl Vita,
     log_path: &VitaPath,
     crash_watch: &mut CrashWatch,
