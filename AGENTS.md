@@ -15,6 +15,7 @@
 ## Rules
 
 - Code is written to be read. A file reads from top to bottom in the order things happen, and a blank line separates steps.
+- Each crate and each file has one job that fits in one sentence, and can be understood without reading the others. A crate may use another one for its job, but only in one direction, and it must not know who uses it. Helpers that make a crate easier to use are fine when they belong to its job. Otherwise they go where they are needed, such as in the app.
 - Split a function when that makes it easier to read. Each part must be one meaningful step, named for what it does. Do not abbreviate names.
 - Readable code matters more than short code. Never remove code just to have fewer lines.
 - Put a blank line before a returned value, with or without `return`, in functions, closures, blocks and `match` arms. Bodies of a single line need none.
